@@ -1,10 +1,12 @@
 const express = require('express');
 const router = express.Router();
 const authController = require('../controllers/auth.controller');
+const { authenticateToken } = require('../middlewares/auth.middleware');
 
-// POST /api/auth/register
+
 router.post('/register', authController.register);
 router.post('/login', authController.login);
 router.post('/refresh-token', authController.refreshToken);
-router.post('/logout', authController.logout)
+router.post('/logout', authenticateToken, authController.logout);
+
 module.exports = router;
