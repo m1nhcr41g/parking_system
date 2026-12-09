@@ -44,8 +44,9 @@ const pricingRoutes = require("./routes/pricing.routes");
 const reportRoutes = require("./routes/report.routes");
 const automaticAccessRoutes = require("./routes/automatic-access.routes");
 const staffIncidentRoutes = require('./routes/staff.incident.routes');
-
-
+const initCronJobs = require('./jobs/cron.job');
+const walletRoutes = require('./routes/wallet.routes');
+const paymentRoutes = require('./routes/payment.routes');
 app.get("/", (req, res) => {
   res.json({
     success: true,
@@ -53,6 +54,7 @@ app.get("/", (req, res) => {
   });
 });
 
+initCronJobs();
 app.use("/api/v1/auth", authRoutes);
 app.use("/api/v1/users", profileRoutes);
 app.use("/api/v1/customer/incidents", customerIncidentRoutes);
@@ -71,6 +73,8 @@ app.use("/api/v1/admin", pricingRoutes);
 app.use("/api/v1/admin/reports", reportRoutes);
 app.use("/api/v1/access", automaticAccessRoutes);
 app.use('/api/v1/staff/incidents', staffIncidentRoutes);
+app.use('/api/v1/customer/wallet', walletRoutes);
+app.use('/api/v1/payment', paymentRoutes);
 
 app.use((err, req, res, next) => {
   if (

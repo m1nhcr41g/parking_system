@@ -433,23 +433,37 @@ async function checkOut({
 
     let payment;
 
-    if (existingPaymentResult.recordset.length > 0) {
-    // Session đã có payment từ checkout thủ công hoặc lần xử lý trước
-    payment = existingPaymentResult.recordset[0];
+if (existingPaymentResult.recordset.length > 0) {
+      // Session đã có payment từ checkout thủ công hoặc lần xử lý trước
+      payment = existingPaymentResult.recordset[0];
     } else {
-    // Tạo payment mới, không truyền NULL vào các cột UNIQUE khác
-    const paymentResult = await new sql.Request(transaction)
+      // Xử lý trừ tiền nếu thanh toán bằng Ví nội bộ
+      if (payment_method === "WALLET") {
+        if (!session.user_id) {
+          throw new Error("WALLET_NOT_AVAILABLE_FOR_GUEST");
+        }
+
+        const walletRepository = require("./wallet.repository");
+        await walletRepository.deductBalance(
+          session.user_id,
+          totalFee,
+          `Thanh toán phí gửi xe cho phiên ${session.session_id}`
+        );
+      }
+
+      // Tạo payment mới, không truyền NULL vào các cột UNIQUE khác
+      const paymentResult = await new sql.Request(transaction)
         .input("userId", sql.VarChar(36), session.user_id || null)
         .input(
-        "paymentType",
-        sql.VarChar(20),
-        session.vehicle_id ? "SMART_PASS" : "GUEST_PARKING"
+          "paymentType",
+          sql.VarChar(20),
+          session.vehicle_id ? "SMART_PASS" : "GUEST_PARKING"
         )
         .input("amount", sql.Decimal(10, 2), totalFee)
         .input("paymentMethod", sql.VarChar(50), payment_method)
         .input("sessionId", sql.VarChar(36), session.session_id)
         .query(`
-        INSERT INTO payments (
+          INSERT INTO payments (
             user_id,
             type,
             amount,
@@ -458,13 +472,13 @@ async function checkOut({
             booking_id,
             subscription_id,
             session_id
-        )
-        OUTPUT
+          )
+          OUTPUT
             INSERTED.id,
             INSERTED.amount,
             INSERTED.status,
             INSERTED.method
-        VALUES (
+          VALUES (
             @userId,
             @paymentType,
             @amount,
@@ -473,10 +487,10 @@ async function checkOut({
             NULL,
             NULL,
             @sessionId
-        )
+          )
         `);
 
-    payment = paymentResult.recordset[0];
+      payment = paymentResult.recordset[0];
     }
 
     // 7. Ghi access log

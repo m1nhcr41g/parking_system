@@ -56,13 +56,18 @@ async function checkOut(req, res) {
       VEHICLE_NOT_VERIFIED: 403,
       CREDENTIAL_INVALID: 403,
       PRICING_RULE_NOT_FOUND: 400,
-      SESSION_ALREADY_COMPLETED: 409
+      SESSION_ALREADY_COMPLETED: 409,
+      // Bổ sung 2 mã lỗi thanh toán bằng Ví:
+      INSUFFICIENT_WALLET_BALANCE: 400,
+      WALLET_NOT_AVAILABLE_FOR_GUEST: 400
     };
 
-    return res.status(statusCodes[error.code] || 500).json({
+    const errorCode = error.code || (statusCodes[error.message] ? error.message : null);
+
+    return res.status(statusCodes[errorCode] || 500).json({
       success: false,
       error: {
-        code: error.code || "INTERNAL_SERVER_ERROR",
+        code: errorCode || "INTERNAL_SERVER_ERROR",
         message: error.message || "Lỗi máy chủ"
       }
     });

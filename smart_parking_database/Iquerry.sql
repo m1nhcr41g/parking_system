@@ -313,3 +313,34 @@ ALTER COLUMN plate_number VARCHAR(20) NULL;
 
 INSERT INTO users (id, full_name, email, phone, status)
 VALUES ('USER001', N'Nguyễn Văn A', 'test@gmail.com', '0912345678', 'ACTIVE');
+
+-- 1. Thêm cột wallet_balance vào bảng users (nếu chưa có)
+IF NOT EXISTS (
+    SELECT * FROM INFORMATION_SCHEMA.COLUMNS 
+    WHERE TABLE_NAME = 'users' AND COLUMN_NAME = 'wallet_balance'
+)
+BEGIN
+    ALTER TABLE users ADD wallet_balance DECIMAL(18, 2) NOT NULL DEFAULT 0.00;
+END;
+
+-- 2. Tạo bảng lịch sử giao dịch ví (wallet_transactions)
+IF NOT EXISTS (SELECT * FROM sys.tables WHERE name = 'wallet_transactions')
+BEGIN
+    CREATE TABLE wallet_transactions (
+        id VARCHAR(36) PRIMARY KEY DEFAULT NEWID(),
+        user_id VARCHAR(36) NOT NULL,
+        amount DECIMAL(18, 2) NOT NULL, -- Số tiền (+ cho Nạp, - cho Thanh toán)
+        type VARCHAR(20) NOT NULL,      -- 'TOP_UP', 'PAYMENT', 'REFUND'
+        description NVARCHAR(255) NULL,
+        created_at DATETIME2 DEFAULT GETDATE(),
+        FOREIGN KEY (user_id) REFERENCES users(id)
+    );
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM INFORMATION_SCHEMA.COLUMNS 
+    WHERE TABLE_NAME = 'payments' AND COLUMN_NAME = 'order_code'
+)
+BEGIN
+    ALTER TABLE payments ADD order_code BIGINT NULL;
+END;
