@@ -67,5 +67,18 @@ class BookingRepository{
       const result = await pool.request().input('userId',sql.VarChar(36),userId).query(query);
       return result.recordset;
     }
+
+    async expireOverdueBookings() {
+      const pool = await poolPromise;
+      const query = `
+        UPDATE bookings
+        SET status = 'EXPIRED'
+        OUTPUT INSERTED.id, INSERTED.user_id, INSERTED.status
+        WHERE status IN ('PENDING', 'CONFIRMED')
+          AND end_time < GETDATE();
+      `;
+      const result = await pool.request().query(query);
+      return result.recordset;
+    }
 }
  module.exports = new BookingRepository();

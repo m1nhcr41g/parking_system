@@ -92,7 +92,9 @@ async function checkOut(data) {
       VEHICLE_NOT_VERIFIED: "Phương tiện chưa được xác minh",
       CREDENTIAL_INVALID: "QR/Barcode không hợp lệ hoặc đã hết hạn",
       PRICING_RULE_NOT_FOUND: "Chưa cấu hình bảng giá cho loại xe này",
-      SESSION_ALREADY_COMPLETED: "Phiên gửi xe đã được kết thúc"
+      SESSION_ALREADY_COMPLETED: "Phiên gửi xe đã được kết thúc",
+      INSUFFICIENT_WALLET_BALANCE: "Số dư ví không đủ để thanh toán phí gửi xe",
+      WALLET_NOT_AVAILABLE_FOR_GUEST: "Khách vãng lai không thể thanh toán bằng ví nội bộ"
     };
 
     if (messages[error.message]) {

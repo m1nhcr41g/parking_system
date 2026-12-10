@@ -49,5 +49,18 @@ class SubscriptionRepository{
 
     return result.recordset;
   }
+  
+    async expireOverdueSubscriptions() {
+    const pool = await poolPromise;
+    const query = `
+        UPDATE service_subscriptions
+        SET status = 'EXPIRED'
+        OUTPUT INSERTED.id, INSERTED.user_id, INSERTED.status
+        WHERE status = 'ACTIVE'
+        AND end_date < GETDATE();
+    `;
+    const result = await pool.request().query(query);
+    return result.recordset;
+    }
 }
 module.exports = new SubscriptionRepository();
