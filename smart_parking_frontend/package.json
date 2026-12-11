@@ -19,7 +19,7 @@
     "react-barcode": "^1.6.1",
     "react-dom": "^19.3.1",
     "react-hot-toast": "^2.6.1",
-    "react-router-dom": "^7.18.7",
+    "react-router": "^8.5.4",
     "recharts": "^3.11.3",
     "tailwind-merge": "^3.7.3",
     "zustand": "^5.1.0"
