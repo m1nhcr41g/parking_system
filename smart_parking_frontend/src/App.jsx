@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router';
 import { Toaster } from 'react-hot-toast';
 import AdminLayout from './layouts/AdminLayout';
 import CustomerLayout from './layouts/CustomerLayout';
@@ -8,8 +8,9 @@ import LoginPage from './pages/auth/LoginPage';
 import RegisterPage from './pages/auth/RegisterPage';
 import ProfilePage from './pages/customer/ProfilePage';
 import IncidentPage from './pages/customer/IncidentPage';
-//import VehiclesPage from './pages/customer/VehiclesPage';
-//import SmartPassPage from './pages/customer/SmartPassPage';
+import HistoryPage from './pages/customer/HistoryPage';
+// import VehiclesPage from './pages/customer/VehiclesPage';
+// import SmartPassPage from './pages/customer/SmartPassPage';
 import StaffGatePage from './pages/staff/StaffGatePage';
 import StaffVehiclesPage from './pages/staff/StaffVehiclesPage';
 import StaffSessionsPage from './pages/staff/StaffSessionsPage';
@@ -36,10 +37,11 @@ export default function App() {
           <Route path="/customer" element={<CustomerLayout />}>
             <Route index element={<Navigate to="dashboard" replace />} />
             <Route path="dashboard" element={<PlaceholderPage title="Tổng quan & Ví SmartPay" />} />
-            <Route path="vehicles" element={<VehiclesPage />} />
-            <Route path="smartpass" element={<SmartPassPage />} />
+            <Route path="vehicles" element={<PlaceholderPage title="Quản lý Phương tiện & Upload giấy tờ" />} />
+            <Route path="smartpass" element={<PlaceholderPage title="Quản lý Thẻ SmartPass & AutoPay" />} />
             <Route path="bookings" element={<PlaceholderPage title="Đặt chỗ trước & Mua Vé tháng" />} />
-            <Route path="history" element={<IncidentPage />} />
+            <Route path="history" element={<HistoryPage />} />
+            <Route path="incidents" element={<IncidentPage />} />
             <Route path="profile" element={<ProfilePage />} />
           </Route>
         </Route>

@@ -36,7 +36,49 @@ const handleWebhook = async (req, res) => {
   }
 };
 
+const getPaymentHistory = async (req, res, next) => {
+  try {
+    const data = await paymentService.getPaymentHistory(req.user.id);
+    return res.status(200).json({
+      success: true,
+      message: 'Lấy lịch sử thanh toán thành công',
+      data,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const getInvoices = async (req, res, next) => {
+  try {
+    const data = await paymentService.getInvoices(req.user.id);
+    return res.status(200).json({
+      success: true,
+      message: 'Lấy danh sách hóa đơn thành công',
+      data,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const getInvoiceDetail = async (req, res, next) => {
+  try {
+    const data = await paymentService.getInvoiceDetail(req.user.id, req.params.id);
+    return res.status(200).json({
+      success: true,
+      message: 'Lấy chi tiết hóa đơn thành công',
+      data,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   createPaymentLink,
-  handleWebhook
+  handleWebhook,
+  getPaymentHistory,
+  getInvoices,
+  getInvoiceDetail
 };

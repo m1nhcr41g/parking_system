@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { NavLink, Link, Outlet, useNavigate, useLocation } from 'react-router-dom';
+import { NavLink, Link, Outlet, useNavigate, useLocation } from 'react-router';
 import {
   LayoutDashboard,
   Car,
   QrCode,
   CalendarCheck,
   History,
+  AlertTriangle,
   UserCircle,
   LogOut,
   Menu,
@@ -39,8 +40,13 @@ const MENU_ITEMS = [
   },
   {
     path: '/customer/history',
-    label: 'Lịch sử & Báo cáo sự cố',
+    label: 'Quản lý lịch sử',
     icon: History,
+  },
+  {
+    path: '/customer/incidents',
+    label: 'Báo cáo sự cố',
+    icon: AlertTriangle,
   },
   {
     path: '/customer/profile',
