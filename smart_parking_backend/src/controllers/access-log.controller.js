@@ -1,4 +1,3 @@
-
 const accessLogService = require("../services/access-log.service");
 
 async function getAccessLogs(req, res) {

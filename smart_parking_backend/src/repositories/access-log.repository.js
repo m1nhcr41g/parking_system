@@ -1,4 +1,3 @@
-
 const { poolPromise, sql } = require("../config/database");
 
 async function getAccessLogs(filters = {}) {

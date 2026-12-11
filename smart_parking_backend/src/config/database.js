@@ -49,5 +49,5 @@ sql.connect(dbConfig)
 module.exports = {
   sql,
   poolPromise,
-  connectDB: () => poolPromise // 
+  connectDB: () => poolPromise
 };
