@@ -4,7 +4,7 @@ const subscriptionRepository = require('../repositories/subcription.repository')
 
 const initCronJobs=()=>{
     console.log('khoi tao tac vu chay ngam')
-    cron.schedule('///',async()=>{
+    cron.schedule('* * * * *',async()=>{
         try {
             const expiredBookings = await bookingRepository.expireOverdueBookings();
             if(expiredBookings&&expiredBookings.length>0){
@@ -20,4 +20,4 @@ const initCronJobs=()=>{
     });
 };
 
-module.export = initCronJobs;
+module.exports = initCronJobs;
