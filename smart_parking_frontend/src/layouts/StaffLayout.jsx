@@ -4,12 +4,16 @@ import {
   ScanLine,
   FileCheck2,
   Car,
+  History,
   AlertTriangle,
   LogOut,
   Menu,
   X,
   CarFront,
 } from 'lucide-react';
+import toast from 'react-hot-toast';
+import { useAuthStore } from '../stores/useAuthStore';
+import { authApi } from '../api/auth.api';
 
 const NAV_ITEMS = [
   {
@@ -28,6 +32,11 @@ const NAV_ITEMS = [
     icon: Car,
   },
   {
+    path: '/staff/access-logs',
+    label: 'Lịch sử ra/vào',
+    icon: History,
+  },
+  {
     path: '/staff/incidents',
     label: 'Xử lý sự cố',
     icon: AlertTriangle,
@@ -39,20 +48,27 @@ export default function StaffLayout() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const storedUser = JSON.parse(localStorage.getItem('user') || '{}');
-  const staffName = storedUser.full_name || 'staff';
-  const staffEmail = storedUser.email || 'staff@smartparking.vn';
-  const avatarLetter = staffName.charAt(0).toUpperCase();
+  const { user, refreshToken, logout } = useAuthStore();
+  const staffName = user?.fullName || user?.full_name || 'Nhân viên vận hành';
+  const staffEmail = user?.email || 'staff@smartparking.vn';
+  const avatarLetter = staffName.trim().charAt(0).toUpperCase() || 'S';
 
   const currentNav = NAV_ITEMS.find((item) =>
     location.pathname.startsWith(item.path)
   );
 
-  const handleLogout = () => {
-    localStorage.removeItem('accessToken');
-    localStorage.removeItem('refreshToken');
-    localStorage.removeItem('user');
-    navigate('/login');
+  const handleLogout = async () => {
+    try {
+      if (refreshToken) {
+        await authApi.logout(refreshToken);
+      }
+    } catch {
+      // Bỏ qua nếu token đã hết hạn hoặc đã thu hồi
+    } finally {
+      logout();
+      toast.success('Đã đăng xuất tài khoản');
+      navigate('/login');
+    }
   };
 
   return (
@@ -69,9 +85,9 @@ export default function StaffLayout() {
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <div className="px-5 pt-6 pb-5 flex items-center justify-between">
+        <div className="px-5 pt-6 pb-5 flex items-center justify-between border-b border-slate-800/80">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-[#1D4ED8] flex items-center justify-center text-white shrink-0">
+            <div className="w-9 h-9 rounded-lg bg-[#2563EB] flex items-center justify-center text-white shrink-0">
               <CarFront className="w-5 h-5" />
             </div>
             <div>
@@ -93,7 +109,7 @@ export default function StaffLayout() {
           </button>
         </div>
 
-        <nav className="flex-1 px-3 py-3 space-y-1.5 overflow-y-auto">
+        <nav className="flex-1 px-3 py-4 space-y-1.5 overflow-y-auto">
           <div className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
             Nghiệp vụ trạm
           </div>
@@ -107,7 +123,7 @@ export default function StaffLayout() {
                 className={({ isActive }) =>
                   `flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors ${
                     isActive
-                      ? 'bg-[#1D4ED8] text-white shadow-sm shadow-blue-950/50'
+                      ? 'bg-[#2563EB] text-white shadow-sm shadow-blue-950/50'
                       : 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
                   }`
                 }
@@ -147,7 +163,7 @@ export default function StaffLayout() {
           </div>
 
           <div className="flex items-center gap-2.5 bg-slate-100/80 border border-slate-200/60 rounded-full pl-1.5 pr-4 py-1">
-            <div className="w-8 h-8 rounded-full bg-[#1D4ED8] text-white flex items-center justify-center font-bold text-xs shrink-0">
+            <div className="w-8 h-8 rounded-full bg-[#2563EB] text-white flex items-center justify-center font-bold text-xs shrink-0">
               {avatarLetter}
             </div>
             <div className="hidden sm:block leading-tight">

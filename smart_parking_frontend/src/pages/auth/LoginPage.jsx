@@ -30,7 +30,7 @@ export default function LoginPage() {
 
       const role = user.role?.toUpperCase();
       if (role === 'ADMIN') navigate('/admin/dashboard');
-      else if (role === 'STAFF') navigate('/staff/incidents');
+      else if (role === 'STAFF') navigate('/staff/gate');
       else navigate('/customer/dashboard');
     } catch (error) {
       const msg =
