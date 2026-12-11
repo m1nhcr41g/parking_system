@@ -6,6 +6,7 @@ import {
   QrCode,
   CalendarCheck,
   History,
+  AlertTriangle,
   UserCircle,
   LogOut,
   Menu,
@@ -39,8 +40,13 @@ const MENU_ITEMS = [
   },
   {
     path: '/customer/history',
-    label: 'Lịch sử & Báo cáo sự cố',
+    label: 'Quản lý lịch sử',
     icon: History,
+  },
+  {
+    path: '/customer/incidents',
+    label: 'Báo cáo sự cố',
+    icon: AlertTriangle,
   },
   {
     path: '/customer/profile',

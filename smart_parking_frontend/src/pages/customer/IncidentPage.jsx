@@ -20,6 +20,7 @@ const INCIDENT_TYPE_MAP = {
   PAYMENT_ERROR: { label: 'Lỗi thanh toán / Ví SmartPay', color: '#2563eb' },
   GATE_ERROR: { label: 'Lỗi cổng Barrier / Nhận diện biển số', color: '#d97706' },
   LOST_QR: { label: 'Báo mất / Lộ mã QR SmartPass', color: '#dc2626' },
+  LOST_BARCODE: { label: 'Báo mất / Lộ mã Barcode', color: '#dc2626' },
   OTHER: { label: 'Sự cố khác tại bãi đỗ', color: '#475569' },
 };
 
@@ -31,25 +32,21 @@ const STATUS_MAP = {
 };
 
 export default function IncidentPage() {
-  // Chế độ form: 'GENERAL' (sự cố chung) hoặc 'LOST_QR' (báo mất QR)
   const [reportMode, setReportMode] = useState('GENERAL');
   const [submitting, setSubmitting] = useState(false);
 
-  // Form sự cố chung
   const [generalForm, setGeneralForm] = useState({
     type: 'GATE_ERROR',
     vehicleId: '',
     note: '',
   });
 
-  // Form báo mất / lộ mã QR
   const [lostQrForm, setLostQrForm] = useState({
     credentialId: '',
     vehicleId: '',
     note: '',
   });
 
-  // Dữ liệu danh sách
   const [incidents, setIncidents] = useState([]);
   const [vehicles, setVehicles] = useState([]);
   const [smartPasses, setSmartPasses] = useState([]);
@@ -72,13 +69,12 @@ export default function IncidentPage() {
       setLoadingList(false);
     }
 
-    // Tải thêm danh sách xe & thẻ SmartPass để user chọn nhanh 
     try {
       const vehRes = await incidentApi.getMyVehicles();
       const vehData = vehRes.data?.data || vehRes.data || [];
       setVehicles(Array.isArray(vehData) ? vehData : []);
     } catch {
-      // Bỏ qua nếu chưa có dữ liệu xe
+      // Bỏ qua nếu chưa có API xe
     }
 
     try {
@@ -86,7 +82,7 @@ export default function IncidentPage() {
       const spData = spRes.data?.data || spRes.data || [];
       setSmartPasses(Array.isArray(spData) ? spData : []);
     } catch {
-      // Bỏ qua nếu chưa có thẻ SmartPass
+      // Bỏ qua nếu chưa có API SmartPass
     }
   };
 
@@ -94,7 +90,6 @@ export default function IncidentPage() {
     fetchAllData();
   }, []);
 
-  // Gửi báo cáo sự cố chung
   const handleGeneralSubmit = async (e) => {
     e.preventDefault();
     if (!generalForm.note.trim()) {
@@ -123,7 +118,6 @@ export default function IncidentPage() {
     }
   };
 
-  // Gửi báo cáo mất / lộ mã QR
   const handleLostQrSubmit = async (e) => {
     e.preventDefault();
     if (!lostQrForm.credentialId && !lostQrForm.vehicleId) {
@@ -158,7 +152,7 @@ export default function IncidentPage() {
   const formatDateTime = (dateStr) => {
     if (!dateStr) return 'Vừa xong';
     const d = new Date(dateStr);
-    if (Number.isNaN(d.getTime())) return dateStr;
+    if (Number.isNaN(d.getTime())) return String(dateStr);
     return d.toLocaleString('vi-VN', {
       hour: '2-digit',
       minute: '2-digit',
@@ -190,7 +184,6 @@ export default function IncidentPage() {
             </div>
           </div>
 
-          {/* Nút chuyển 2 loại báo cáo */}
           <div className="inc-mode-tabs">
             <button
               type="button"
@@ -238,9 +231,10 @@ export default function IncidentPage() {
                     }
                   >
                     <option value="">-- Không chọn phương tiện cụ thể --</option>
-                    {vehicles.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.license_plate || v.licensePlate} ({v.brand || v.vehicle_type || 'Xe'})
+                    {vehicles.map((v, idx) => (
+                      <option key={v.id || idx} value={v.id}>
+                        {v.plate_number || v.license_plate || v.licensePlate || 'Xe'} (
+                        {v.brand || v.type || 'Phương tiện'})
                       </option>
                     ))}
                   </select>
@@ -296,12 +290,19 @@ export default function IncidentPage() {
                     }
                   >
                     <option value="">-- Chọn thẻ SmartPass --</option>
-                    {smartPasses.map((sp) => (
-                      <option key={sp.id} value={sp.id}>
-                        Mã thẻ: {sp.code || sp.qr_code || sp.id.slice(0, 8)} -{' '}
-                        {sp.status || 'ACTIVE'}
-                      </option>
-                    ))}
+                    {smartPasses.map((sp, idx) => {
+                      const credId = sp.credential_id || sp.credentialId || sp.id;
+                      const labelCode =
+                        sp.code ||
+                        sp.qr_code ||
+                        sp.secure_token ||
+                        String(credId || idx).slice(0, 12);
+                      return (
+                        <option key={credId || idx} value={credId || ''}>
+                          Mã thẻ: {labelCode} - {sp.status || 'ACTIVE'}
+                        </option>
+                      );
+                    })}
                   </select>
                 ) : (
                   <input
@@ -327,9 +328,10 @@ export default function IncidentPage() {
                     }
                   >
                     <option value="">-- Chọn phương tiện --</option>
-                    {vehicles.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.license_plate || v.licensePlate}
+                    {vehicles.map((v, idx) => (
+                      <option key={v.id || idx} value={v.id}>
+                        {v.plate_number || v.license_plate || v.licensePlate || 'Xe'} (
+                        {v.brand || v.type || 'Phương tiện'})
                       </option>
                     ))}
                   </select>
@@ -399,7 +401,6 @@ export default function IncidentPage() {
             </button>
           </div>
 
-          {/* Bộ lọc theo trạng thái */}
           <div className="inc-filter-bar">
             {[
               { key: 'ALL', label: 'Tất cả' },
@@ -427,7 +428,7 @@ export default function IncidentPage() {
             </div>
           ) : (
             <div className="inc-list">
-              {filteredIncidents.map((item) => {
+              {filteredIncidents.map((item, idx) => {
                 const typeInfo = INCIDENT_TYPE_MAP[item.type] || {
                   label: item.type,
                   color: '#0f172a',
@@ -442,13 +443,13 @@ export default function IncidentPage() {
                 const vehicleId = item.vehicle_id || item.vehicleId;
 
                 return (
-                  <div key={item.id} className="inc-item">
+                  <div key={item.id || idx} className="inc-item">
                     <div className="inc-item-top">
                       <span
                         className="inc-type-badge"
                         style={{ color: typeInfo.color }}
                       >
-                        {item.type === 'LOST_QR' ? (
+                        {item.type === 'LOST_QR' || item.type === 'LOST_BARCODE' ? (
                           <QrCode size={16} />
                         ) : (
                           <AlertTriangle size={16} />
@@ -468,7 +469,7 @@ export default function IncidentPage() {
                       <span>Gửi lúc: {formatDateTime(createdAt)}</span>
                       {vehicleId && (
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                          <Car size={13} /> Mã xe: {vehicleId.slice(0, 8)}...
+                          <Car size={13} /> Mã xe: {String(vehicleId).slice(0, 12)}...
                         </span>
                       )}
                     </div>
