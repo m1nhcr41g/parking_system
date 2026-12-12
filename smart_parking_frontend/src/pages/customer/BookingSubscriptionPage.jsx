@@ -1,0 +1,944 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  BadgeCheck,
+  CalendarClock,
+  Car,
+  CheckCircle2,
+  Clock,
+  CreditCard,
+  MapPin,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Ticket,
+  Wallet,
+  XCircle,
+} from 'lucide-react';
+import { Link } from 'react-router';
+import toast from 'react-hot-toast';
+import { bookingApi } from '../../api/booking.api';
+import { incidentApi } from '../../api/incident.api';
+import { walletApi } from '../../api/wallet.api';
+
+const BOOKING_STATUS_CONFIG = {
+  PENDING: {
+    label: 'Chờ nhận chỗ',
+    badge: 'bg-amber-50 text-amber-700 border-amber-200',
+  },
+  CONFIRMED: {
+    label: 'Đã xác nhận',
+    badge: 'bg-blue-50 text-blue-700 border-blue-200',
+  },
+  ACTIVE: {
+    label: 'Đang sử dụng',
+    badge: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  },
+  COMPLETED: {
+    label: 'Hoàn thành',
+    badge: 'bg-slate-100 text-slate-600 border-slate-200',
+  },
+  CANCELLED: {
+    label: 'Đã hủy',
+    badge: 'bg-rose-50 text-rose-700 border-rose-200',
+  },
+  EXPIRED: {
+    label: 'Hết hạn',
+    badge: 'bg-slate-100 text-slate-500 border-slate-200',
+  },
+};
+
+const formatCurrency = (amount) =>
+  new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(
+    Number(amount || 0)
+  );
+
+const formatDateTime = (value) => {
+  if (!value) return '—';
+  return new Date(value).toLocaleString('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+};
+
+const formatDate = (value) => {
+  if (!value) return '—';
+  return new Date(value).toLocaleDateString('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
+};
+
+const getDefaultStartTime = () => {
+  const now = new Date();
+  now.setMinutes(now.getMinutes() + 30 - (now.getMinutes() % 15));
+  const offset = now.getTimezoneOffset() * 60000;
+  return new Date(now.getTime() - offset).toISOString().slice(0, 16);
+};
+
+export default function BookingSubscriptionPage() {
+  const [activeTab, setActiveTab] = useState('BOOKING');
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+
+  const [walletBalance, setWalletBalance] = useState(0);
+  const [vehicles, setVehicles] = useState([]);
+  const [lots, setLots] = useState([]);
+  const [slots, setSlots] = useState([]);
+  const [myBookings, setMyBookings] = useState([]);
+  const [plans, setPlans] = useState([]);
+  const [mySubscriptions, setMySubscriptions] = useState([]);
+
+  const [bookingForm, setBookingForm] = useState({
+    vehicle_id: '',
+    lot_id: '',
+    slot_id: '',
+    start_time: getDefaultStartTime(),
+    duration_hours: '2',
+  });
+
+  const [subForm, setSubForm] = useState({
+    vehicle_id: '',
+    lot_id: '',
+    plan_id: '',
+    start_date: new Date().toISOString().slice(0, 10),
+    auto_renew: true,
+  });
+
+  const fetchAllData = async () => {
+    setLoading(true);
+    try {
+      const [walletRes, vehicleRes, lotRes, bookingRes, planRes, mySubRes] =
+        await Promise.allSettled([
+          walletApi.getWalletInfo(),
+          incidentApi.getMyVehicles(),
+          bookingApi.getAvailableLots(),
+          bookingApi.getMyBookings(),
+          bookingApi.getSubscriptionPlans(),
+          bookingApi.getMySubscriptions(),
+        ]);
+
+      if (walletRes.status === 'fulfilled') {
+        const raw = walletRes.value.data?.data || walletRes.value.data || {};
+        setWalletBalance(Number(raw.balance ?? raw.available_balance ?? 0));
+      }
+
+      if (vehicleRes.status === 'fulfilled') {
+        const rawVehicles = vehicleRes.value.data?.data || vehicleRes.value.data || [];
+        const approvedList = Array.isArray(rawVehicles) ? rawVehicles : [];
+        setVehicles(approvedList);
+        if (approvedList.length > 0) {
+          const defaultVehicleId = String(approvedList[0].id || approvedList[0].vehicle_id);
+          setBookingForm((prev) => ({
+            ...prev,
+            vehicle_id: prev.vehicle_id || defaultVehicleId,
+          }));
+          setSubForm((prev) => ({
+            ...prev,
+            vehicle_id: prev.vehicle_id || defaultVehicleId,
+          }));
+        }
+      }
+
+      if (lotRes.status === 'fulfilled') {
+        const rawLots = lotRes.value.data?.data || lotRes.value.data || [];
+        const lotList = Array.isArray(rawLots) ? rawLots : [];
+        setLots(lotList);
+        if (lotList.length > 0) {
+          const defaultLotId = String(lotList[0].id || lotList[0].lot_id);
+          setBookingForm((prev) => ({ ...prev, lot_id: prev.lot_id || defaultLotId }));
+          setSubForm((prev) => ({ ...prev, lot_id: prev.lot_id || defaultLotId }));
+        }
+      }
+
+      if (bookingRes.status === 'fulfilled') {
+        const rawBookings = bookingRes.value.data?.data || bookingRes.value.data || [];
+        setMyBookings(Array.isArray(rawBookings) ? rawBookings : []);
+      }
+
+      if (planRes.status === 'fulfilled') {
+        const rawPlans = planRes.value.data?.data || planRes.value.data || [];
+        const planList = Array.isArray(rawPlans) ? rawPlans : [];
+        setPlans(planList);
+        if (planList.length > 0) {
+          const defaultPlanId = String(planList[0].id || planList[0].plan_id);
+          setSubForm((prev) => ({ ...prev, plan_id: prev.plan_id || defaultPlanId }));
+        }
+      }
+
+      if (mySubRes.status === 'fulfilled') {
+        const rawMySubs = mySubRes.value.data?.data || mySubRes.value.data || [];
+        setMySubscriptions(Array.isArray(rawMySubs) ? rawMySubs : []);
+      }
+    } catch {
+      toast.error('Không thể tải dữ liệu đặt chỗ và vé tháng');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchAllData();
+  }, []);
+
+  const selectedBookingVehicle = useMemo(() => {
+    return vehicles.find(
+      (v) => String(v.id || v.vehicle_id) === String(bookingForm.vehicle_id)
+    );
+  }, [vehicles, bookingForm.vehicle_id]);
+
+  const selectedSubVehicle = useMemo(() => {
+    return vehicles.find(
+      (v) => String(v.id || v.vehicle_id) === String(subForm.vehicle_id)
+    );
+  }, [vehicles, subForm.vehicle_id]);
+
+  useEffect(() => {
+    const loadAvailableSlots = async () => {
+      if (!bookingForm.lot_id) {
+        setSlots([]);
+        return;
+      }
+      try {
+        const vType =
+          selectedBookingVehicle?.vehicle_type ||
+          selectedBookingVehicle?.vehicleType ||
+          undefined;
+        const res = await bookingApi.getAvailableSlots(bookingForm.lot_id, {
+          status: 'AVAILABLE',
+          vehicle_type: vType,
+        });
+        const rawSlots = res.data?.data || res.data || [];
+        const availableList = Array.isArray(rawSlots)
+          ? rawSlots.filter(
+              (s) => (s.status || 'AVAILABLE').toUpperCase() === 'AVAILABLE'
+            )
+          : [];
+        setSlots(availableList);
+        setBookingForm((prev) => ({
+          ...prev,
+          slot_id: availableList[0]
+            ? String(availableList[0].id || availableList[0].slot_id)
+            : '',
+        }));
+      } catch {
+        setSlots([]);
+      }
+    };
+
+    loadAvailableSlots();
+  }, [bookingForm.lot_id, selectedBookingVehicle]);
+
+  const estimatedBookingFee = useMemo(() => {
+    const selectedLot = lots.find(
+      (l) => String(l.id || l.lot_id) === String(bookingForm.lot_id)
+    );
+    const vType = (
+      selectedBookingVehicle?.vehicle_type ||
+      selectedBookingVehicle?.vehicleType ||
+      'CAR'
+    ).toUpperCase();
+    const defaultRate = vType === 'MOTORBIKE' ? 5000 : vType === 'BICYCLE' ? 2000 : 25000;
+    const hourlyRate = Number(
+      selectedLot?.hourly_rate ?? selectedLot?.base_price ?? defaultRate
+    );
+    const hours = Math.max(1, Number(bookingForm.duration_hours || 1));
+    return hourlyRate * hours;
+  }, [lots, bookingForm.lot_id, bookingForm.duration_hours, selectedBookingVehicle]);
+
+  const filteredPlans = useMemo(() => {
+    if (!selectedSubVehicle) return plans;
+    const vType = (
+      selectedSubVehicle.vehicle_type ||
+      selectedSubVehicle.vehicleType ||
+      ''
+    ).toUpperCase();
+    const matched = plans.filter((p) => {
+      const pType = (p.vehicle_type || p.vehicleType || '').toUpperCase();
+      return !pType || pType === vType;
+    });
+    return matched.length > 0 ? matched : plans;
+  }, [plans, selectedSubVehicle]);
+
+  const selectedPlan = useMemo(() => {
+    return (
+      filteredPlans.find(
+        (p) => String(p.id || p.plan_id) === String(subForm.plan_id)
+      ) || filteredPlans[0]
+    );
+  }, [filteredPlans, subForm.plan_id]);
+
+  const handleCreateBooking = async (e) => {
+    e.preventDefault();
+    if (!bookingForm.vehicle_id) {
+      toast.error('Vui lòng chọn phương tiện trước khi đặt chỗ');
+      return;
+    }
+    if (!bookingForm.lot_id || !bookingForm.slot_id) {
+      toast.error('Vui lòng chọn bãi đỗ và vị trí còn trống');
+      return;
+    }
+
+    const startDate = new Date(bookingForm.start_time);
+    const hours = Math.max(1, Number(bookingForm.duration_hours || 1));
+    const endDate = new Date(startDate.getTime() + hours * 3600000);
+
+    setSubmitting(true);
+    try {
+      await bookingApi.createBooking({
+        vehicle_id: Number(bookingForm.vehicle_id),
+        lot_id: Number(bookingForm.lot_id),
+        slot_id: Number(bookingForm.slot_id),
+        start_time: startDate.toISOString(),
+        end_time: endDate.toISOString(),
+        duration_hours: hours,
+      });
+      toast.success('Đặt chỗ trước thành công');
+      fetchAllData();
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Đặt chỗ thất bại');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCancelBooking = async (bookingId) => {
+    if (!window.confirm('Xác nhận hủy lịch đặt chỗ này?')) return;
+    try {
+      await bookingApi.cancelBooking(bookingId);
+      toast.success('Đã hủy đặt chỗ');
+      fetchAllData();
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Không thể hủy đặt chỗ');
+    }
+  };
+
+  const handlePurchaseSubscription = async (e) => {
+    e.preventDefault();
+    if (!subForm.vehicle_id) {
+      toast.error('Vui lòng chọn phương tiện đăng ký vé tháng');
+      return;
+    }
+    const planId = selectedPlan?.id || selectedPlan?.plan_id || subForm.plan_id;
+    if (!planId) {
+      toast.error('Vui lòng chọn gói vé tháng');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await bookingApi.purchaseSubscription({
+        vehicle_id: Number(subForm.vehicle_id),
+        lot_id: subForm.lot_id ? Number(subForm.lot_id) : null,
+        plan_id: Number(planId),
+        pricing_id: Number(planId),
+        start_date: subForm.start_date,
+        auto_renew: subForm.auto_renew,
+      });
+      toast.success('Đăng ký gói vé tháng thành công');
+      fetchAllData();
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Đăng ký vé tháng thất bại');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleRenewSubscription = async (subId) => {
+    if (!window.confirm('Xác nhận gia hạn gói vé tháng này từ ví SmartPay?')) return;
+    try {
+      await bookingApi.renewSubscription(subId, { auto_renew: true });
+      toast.success('Gia hạn vé tháng thành công');
+      fetchAllData();
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Gia hạn thất bại');
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-slate-900">
+            Đặt chỗ trước & Gói vé tháng
+          </h1>
+          <p className="text-xs text-slate-500 mt-1">
+            Giữ chỗ đỗ theo khung giờ hoặc đăng ký gói thuê bao tháng thanh toán qua ví SmartPay
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          <div className="h-9 px-3.5 bg-white border border-slate-200/80 rounded-lg inline-flex items-center gap-2">
+            <Wallet className="w-3.5 h-3.5 text-[#1D4ED8]" />
+            <span className="text-xs text-slate-500">Số dư ví:</span>
+            <span className="text-xs font-bold font-mono text-slate-900">
+              {formatCurrency(walletBalance)}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={fetchAllData}
+            disabled={loading}
+            className="h-9 px-3 inline-flex items-center gap-1.5 text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-200/80 rounded-lg transition-colors cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+          </button>
+        </div>
+      </div>
+
+      <div className="inline-flex p-1 bg-slate-200/70 rounded-xl">
+        <button
+          type="button"
+          onClick={() => setActiveTab('BOOKING')}
+          className={`px-4 py-2 text-xs font-semibold rounded-lg inline-flex items-center gap-2 transition-colors cursor-pointer ${
+            activeTab === 'BOOKING'
+              ? 'bg-white text-slate-900 shadow-2xs'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <CalendarClock className="w-4 h-4 text-[#1D4ED8]" />
+          Đặt chỗ trước theo giờ
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('SUBSCRIPTION')}
+          className={`px-4 py-2 text-xs font-semibold rounded-lg inline-flex items-center gap-2 transition-colors cursor-pointer ${
+            activeTab === 'SUBSCRIPTION'
+              ? 'bg-white text-slate-900 shadow-2xs'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <Ticket className="w-4 h-4 text-[#1D4ED8]" />
+          Gói vé tháng & Thuê bao
+        </button>
+      </div>
+
+      {vehicles.length === 0 && !loading && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <p className="text-xs text-amber-800">
+            Bạn chưa có phương tiện nào được liên kết trong tài khoản. Vui lòng thêm xe trước khi đặt chỗ hoặc mua vé tháng.
+          </p>
+          <Link
+            to="/customer/vehicles"
+            className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-lg shrink-0 text-center"
+          >
+            Thêm phương tiện
+          </Link>
+        </div>
+      )}
+
+      {activeTab === 'BOOKING' ? (
+        <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+          <div className="bg-white border border-slate-200/80 rounded-xl p-6">
+            <h2 className="text-sm font-bold text-slate-900 pb-4 border-b border-slate-100">
+              Tạo lịch đặt chỗ mới
+            </h2>
+
+            <form onSubmit={handleCreateBooking} className="space-y-4 mt-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  Chọn phương tiện
+                </label>
+                <select
+                  required
+                  value={bookingForm.vehicle_id}
+                  onChange={(e) =>
+                    setBookingForm((prev) => ({ ...prev, vehicle_id: e.target.value }))
+                  }
+                  className="w-full h-9 px-3 text-xs font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
+                >
+                  <option value="">-- Chọn biển số xe --</option>
+                  {vehicles.map((v) => {
+                    const id = v.id || v.vehicle_id;
+                    return (
+                      <option key={id} value={id}>
+                        {v.plate_number || v.license_plate} ({v.brand || v.vehicle_type})
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  Khu vực bãi đỗ
+                </label>
+                <select
+                  required
+                  value={bookingForm.lot_id}
+                  onChange={(e) =>
+                    setBookingForm((prev) => ({ ...prev, lot_id: e.target.value }))
+                  }
+                  className="w-full h-9 px-3 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
+                >
+                  <option value="">-- Chọn bãi đỗ xe --</option>
+                  {lots.map((lot) => {
+                    const id = lot.id || lot.lot_id;
+                    return (
+                      <option key={id} value={id}>
+                        {lot.name || lot.lot_name}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-medium text-slate-700">
+                    Vị trí ô đỗ còn trống
+                  </label>
+                  <span className="text-[11px] font-mono text-emerald-600">
+                    {slots.length} ô trống
+                  </span>
+                </div>
+                <select
+                  required
+                  value={bookingForm.slot_id}
+                  onChange={(e) =>
+                    setBookingForm((prev) => ({ ...prev, slot_id: e.target.value }))
+                  }
+                  className="w-full h-9 px-3 text-xs font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
+                >
+                  {slots.length === 0 ? (
+                    <option value="">Không còn ô trống phù hợp</option>
+                  ) : (
+                    slots.map((slot) => {
+                      const id = slot.id || slot.slot_id;
+                      return (
+                        <option key={id} value={id}>
+                          {slot.slot_code || slot.code} - {slot.zone || slot.floor || 'Khu A'}
+                        </option>
+                      );
+                    })
+                  )}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    Thời gian vào dự kiến
+                  </label>
+                  <input
+                    type="datetime-local"
+                    required
+                    value={bookingForm.start_time}
+                    onChange={(e) =>
+                      setBookingForm((prev) => ({ ...prev, start_time: e.target.value }))
+                    }
+                    className="w-full h-9 px-2.5 text-xs font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    Thời lượng gửi (giờ)
+                  </label>
+                  <select
+                    value={bookingForm.duration_hours}
+                    onChange={(e) =>
+                      setBookingForm((prev) => ({
+                        ...prev,
+                        duration_hours: e.target.value,
+                      }))
+                    }
+                    className="w-full h-9 px-3 text-xs font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
+                  >
+                    {[1, 2, 3, 4, 6, 8, 12, 24].map((h) => (
+                      <option key={h} value={h}>
+                        {h} giờ
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="p-3.5 bg-slate-50 border border-slate-200/80 rounded-xl space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500">Phí giữ chỗ tạm tính</span>
+                  <span className="font-mono font-bold text-slate-900">
+                    {formatCurrency(estimatedBookingFee)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-slate-400">Phương thức thanh toán</span>
+                  <span className="font-medium text-[#1D4ED8]">Ví SmartPay</span>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={submitting || vehicles.length === 0 || slots.length === 0}
+                className="w-full h-10 bg-[#1D4ED8] hover:bg-blue-800 disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" />
+                {submitting ? 'Đang xử lý đặt chỗ...' : 'Xác nhận đặt chỗ'}
+              </button>
+            </form>
+          </div>
+
+          <div className="xl:col-span-2 bg-white border border-slate-200/80 rounded-xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">Danh sách lịch đặt chỗ của tôi</h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Hệ thống tự động giải phóng chỗ nếu quá giờ nhận chỗ quy định
+                </p>
+              </div>
+              <span className="text-xs font-mono bg-slate-100 text-slate-700 px-2.5 py-1 rounded-md">
+                {myBookings.length} lượt đặt
+              </span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200/80 bg-slate-50/70 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    <th className="py-3 px-6">Mã / Biển số</th>
+                    <th className="py-3 px-4">Bãi đỗ & Vị trí</th>
+                    <th className="py-3 px-4">Thời gian đặt</th>
+                    <th className="py-3 px-4 text-right">Phí tạm tính</th>
+                    <th className="py-3 px-4 text-center">Trạng thái</th>
+                    <th className="py-3 px-6 text-right">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-xs">
+                  {loading ? (
+                    <tr>
+                      <td colSpan="6" className="py-12 text-center text-slate-400">
+                        Đang tải lịch đặt chỗ...
+                      </td>
+                    </tr>
+                  ) : myBookings.length === 0 ? (
+                    <tr>
+                      <td colSpan="6" className="py-12 text-center text-slate-400">
+                        Bạn chưa có lịch đặt chỗ nào
+                      </td>
+                    </tr>
+                  ) : (
+                    myBookings.map((item) => {
+                      const id = item.id || item.booking_id;
+                      const st = (item.status || 'PENDING').toUpperCase();
+                      const cfg = BOOKING_STATUS_CONFIG[st] || BOOKING_STATUS_CONFIG.PENDING;
+                      const canCancel = st === 'PENDING' || st === 'CONFIRMED';
+
+                      return (
+                        <tr key={id} className="hover:bg-slate-50/70 transition-colors">
+                          <td className="py-3.5 px-6">
+                            <p className="font-mono font-bold text-slate-900">
+                              {item.plate_number || item.license_plate || `#BK-${id}`}
+                            </p>
+                            <p className="text-[11px] font-mono text-slate-400">Mã #{id}</p>
+                          </td>
+
+                          <td className="py-3.5 px-4">
+                            <p className="font-medium text-slate-800">
+                              {item.lot_name || 'Bãi đỗ trung tâm'}
+                            </p>
+                            <p className="text-[11px] font-mono text-[#1D4ED8] mt-0.5">
+                              Ô {item.slot_code || item.slot_id || '—'}
+                            </p>
+                          </td>
+
+                          <td className="py-3.5 px-4 font-mono text-slate-600">
+                            <p>{formatDateTime(item.start_time)}</p>
+                            {item.end_time && (
+                              <p className="text-[11px] text-slate-400">
+                                → {formatDateTime(item.end_time)}
+                              </p>
+                            )}
+                          </td>
+
+                          <td className="py-3.5 px-4 text-right font-mono font-semibold text-slate-900">
+                            {formatCurrency(item.total_amount ?? item.deposit_amount ?? 0)}
+                          </td>
+
+                          <td className="py-3.5 px-4 text-center">
+                            <span
+                              className={`inline-flex px-2.5 py-0.5 text-[11px] font-semibold rounded-md border ${cfg.badge}`}
+                            >
+                              {cfg.label}
+                            </span>
+                          </td>
+
+                          <td className="py-3.5 px-6 text-right">
+                            {canCancel ? (
+                              <button
+                                type="button"
+                                onClick={() => handleCancelBooking(id)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-50 border border-rose-200 rounded-lg transition-colors cursor-pointer"
+                              >
+                                <XCircle className="w-3.5 h-3.5" />
+                                Hủy chỗ
+                              </button>
+                            ) : (
+                              <span className="text-slate-300">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+          <div className="bg-white border border-slate-200/80 rounded-xl p-6">
+            <h2 className="text-sm font-bold text-slate-900 pb-4 border-b border-slate-100">
+              Đăng ký gói vé tháng
+            </h2>
+
+            <form onSubmit={handlePurchaseSubscription} className="space-y-4 mt-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  Phương tiện áp dụng
+                </label>
+                <select
+                  required
+                  value={subForm.vehicle_id}
+                  onChange={(e) =>
+                    setSubForm((prev) => ({ ...prev, vehicle_id: e.target.value }))
+                  }
+                  className="w-full h-9 px-3 text-xs font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
+                >
+                  <option value="">-- Chọn biển số xe --</option>
+                  {vehicles.map((v) => {
+                    const id = v.id || v.vehicle_id;
+                    return (
+                      <option key={id} value={id}>
+                        {v.plate_number || v.license_plate} ({v.brand || v.vehicle_type})
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  Bãi đỗ đăng ký cố định
+                </label>
+                <select
+                  value={subForm.lot_id}
+                  onChange={(e) =>
+                    setSubForm((prev) => ({ ...prev, lot_id: e.target.value }))
+                  }
+                  className="w-full h-9 px-3 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
+                >
+                  <option value="">Tất cả bãi trong hệ thống</option>
+                  {lots.map((lot) => {
+                    const id = lot.id || lot.lot_id;
+                    return (
+                      <option key={id} value={id}>
+                        {lot.name || lot.lot_name}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-2">
+                  Chọn gói cước tháng
+                </label>
+                {filteredPlans.length === 0 ? (
+                  <div className="p-3 border border-dashed border-slate-200 rounded-lg text-xs text-slate-400 text-center">
+                    Chưa có gói vé tháng nào được cấu hình
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {filteredPlans.map((plan) => {
+                      const id = String(plan.id || plan.plan_id);
+                      const isSelected = String(selectedPlan?.id || selectedPlan?.plan_id) === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => setSubForm((prev) => ({ ...prev, plan_id: id }))}
+                          className={`w-full p-3 rounded-xl border text-left transition-colors cursor-pointer flex items-center justify-between ${
+                            isSelected
+                              ? 'bg-blue-50/60 border-[#1D4ED8]'
+                              : 'bg-white border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          <div>
+                            <p className="text-xs font-bold text-slate-900">
+                              {plan.name || plan.plan_name || 'Gói vé tháng tiêu chuẩn'}
+                            </p>
+                            <p className="text-[11px] text-slate-500 mt-0.5">
+                              Thời hạn {plan.duration_days || 30} ngày • Ra vào không giới hạn
+                            </p>
+                          </div>
+                          <span className="text-xs font-bold font-mono text-[#1D4ED8]">
+                            {formatCurrency(plan.base_price ?? plan.price)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  Ngày bắt đầu hiệu lực
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={subForm.start_date}
+                  onChange={(e) =>
+                    setSubForm((prev) => ({ ...prev, start_date: e.target.value }))
+                  }
+                  className="w-full h-9 px-3 text-xs font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
+                />
+              </div>
+
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={subForm.auto_renew}
+                  onChange={(e) =>
+                    setSubForm((prev) => ({ ...prev, auto_renew: e.target.checked }))
+                  }
+                  className="w-4 h-4 rounded border-slate-300 text-[#1D4ED8] focus:ring-[#1D4ED8]"
+                />
+                <span className="text-xs text-slate-700">
+                  Tự động gia hạn bằng ví SmartPay khi sắp hết hạn
+                </span>
+              </label>
+
+              <button
+                type="submit"
+                disabled={submitting || vehicles.length === 0 || filteredPlans.length === 0}
+                className="w-full h-10 bg-[#1D4ED8] hover:bg-blue-800 disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5"
+              >
+                <CreditCard className="w-4 h-4" />
+                {submitting ? 'Đang thanh toán...' : 'Thanh toán & Kích hoạt vé tháng'}
+              </button>
+            </form>
+          </div>
+
+          <div className="xl:col-span-2 space-y-4">
+            <div className="bg-white border border-slate-200/80 rounded-xl p-6">
+              <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">Thẻ vé tháng đang sở hữu</h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Xe có vé tháng còn hạn được miễn phí qua cổng tự động
+                  </p>
+                </div>
+                <span className="text-xs font-mono bg-slate-100 text-slate-700 px-2.5 py-1 rounded-md">
+                  {mySubscriptions.length} gói
+                </span>
+              </div>
+
+              {loading ? (
+                <div className="py-12 text-center text-xs text-slate-400">
+                  Đang tải danh sách gói vé tháng...
+                </div>
+              ) : mySubscriptions.length === 0 ? (
+                <div className="py-12 text-center text-xs text-slate-400">
+                  Bạn chưa đăng ký gói vé tháng nào
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+                  {mySubscriptions.map((sub) => {
+                    const id = sub.id || sub.subscription_id;
+                    const st = (sub.status || 'ACTIVE').toUpperCase();
+                    const isActive = st === 'ACTIVE';
+
+                    return (
+                      <div
+                        key={id}
+                        className="p-4 rounded-xl border border-slate-200/80 bg-slate-50/40 flex flex-col justify-between space-y-4"
+                      >
+                        <div>
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <div className="p-2 rounded-lg bg-blue-50 text-[#1D4ED8]">
+                                <Car className="w-4 h-4" />
+                              </div>
+                              <div>
+                                <p className="text-sm font-bold font-mono text-slate-900">
+                                  {sub.plate_number || sub.license_plate}
+                                </p>
+                                <p className="text-[11px] text-slate-500">
+                                  {sub.plan_name || 'Gói vé tháng'}
+                                </p>
+                              </div>
+                            </div>
+
+                            <span
+                              className={`px-2 py-0.5 text-[11px] font-semibold rounded-full border ${
+                                isActive
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : 'bg-slate-100 text-slate-500 border-slate-200'
+                              }`}
+                            >
+                              {isActive ? 'Đang hiệu lực' : 'Hết hạn'}
+                            </span>
+                          </div>
+
+                          <div className="mt-4 pt-3 border-t border-slate-200/70 space-y-1.5 text-xs">
+                            <div className="flex items-center justify-between">
+                              <span className="text-slate-500 inline-flex items-center gap-1">
+                                <MapPin className="w-3.5 h-3.5 text-slate-400" />
+                                Bãi áp dụng
+                              </span>
+                              <span className="font-medium text-slate-800">
+                                {sub.lot_name || 'Toàn hệ thống'}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between">
+                              <span className="text-slate-500 inline-flex items-center gap-1">
+                                <Clock className="w-3.5 h-3.5 text-slate-400" />
+                                Hiệu lực đến
+                              </span>
+                              <span className="font-mono font-semibold text-slate-900">
+                                {formatDate(sub.end_date || sub.expired_at)}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between pt-2">
+                          <span className="inline-flex items-center gap-1 text-[11px] text-emerald-600 font-medium">
+                            <BadgeCheck className="w-3.5 h-3.5" />
+                            {sub.auto_renew ? 'Tự động gia hạn: Bật' : 'Tự động gia hạn: Tắt'}
+                          </span>
+
+                          <button
+                            type="button"
+                            onClick={() => handleRenewSubscription(id)}
+                            className="px-3 py-1.5 text-xs font-semibold bg-white hover:bg-blue-50 text-[#1D4ED8] border border-blue-200 rounded-lg transition-colors cursor-pointer"
+                          >
+                            Gia hạn ngay
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="bg-white border border-slate-200/80 rounded-xl p-4 flex items-center gap-2.5 text-xs text-slate-500">
+              <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>
+                Hệ thống tự động kiểm tra vé tháng qua Cron Job định kỳ và trừ phí từ ví SmartPay nếu bật gia hạn tự động.
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
