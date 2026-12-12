@@ -38,4 +38,17 @@ export const staffApi = {
   // Lịch sử ra/vào của Staff
   getAccessLogs: (params = {}) =>
     axiosClient.get('/staff/access-logs', { params }),
+
+  // Xử lý sự cố (incidents)
+  getIncidents: (params) =>
+    axiosClient.get('/staff/incidents', { params }),
+
+  getIncidentById: (id) =>
+    axiosClient.get(`/staff/incidents/${id}`),
+
+  updateIncidentStatus: (id, data) =>
+    axiosClient.put(`/staff/incidents/${id}/status`, data),
+
+  reissueLostQr: (id, data) =>
+    axiosClient.post(`/staff/incidents/${id}/reissue-qr`, data),
 };
