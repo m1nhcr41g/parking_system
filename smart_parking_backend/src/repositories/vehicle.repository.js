@@ -6,9 +6,9 @@ async function createVehicle(data, transaction) {
     request.input("id", sql.VarChar(36), data.id);
     request.input("plate_number", sql.VarChar(20), data.plate_number);
     request.input("type", sql.VarChar(20), data.type);
-    request.input("brand", sql.VarChar(100), data.brand);
-    request.input("model", sql.VarChar(100), data.model);
-    request.input("color", sql.VarChar(50), data.color);
+    request.input("brand", sql.NVarChar(100), data.brand);
+    request.input("model", sql.NVarChar(100), data.model);
+    request.input("color", sql.NVarChar(50), data.color);
     request.input("manufacture_year", sql.Int, data.manufacture_year);
     request.input("chassis_number", sql.VarChar(100), data.chassis_number);
     request.input("engine_number", sql.VarChar(100), data.engine_number);
@@ -165,9 +165,9 @@ async function updateVehicle(userId, vehicleId, data, transaction) {
     request.input("user_id", sql.VarChar(36), userId);
     request.input("vehicle_id", sql.VarChar(36), vehicleId);
     request.input("plate_number", sql.VarChar(20), data.plate_number);
-    request.input("brand", sql.VarChar(100), data.brand);
-    request.input("model", sql.VarChar(100), data.model);
-    request.input("color", sql.VarChar(50), data.color);
+    request.input("brand", sql.NVarChar(100), data.brand);
+    request.input("model", sql.NVarChar(100), data.model);
+    request.input("color", sql.NVarChar(50), data.color);
     request.input("manufacture_year", sql.Int, data.manufacture_year);
     request.input("chassis_number", sql.VarChar(100), data.chassis_number);
     request.input("engine_number", sql.VarChar(100), data.engine_number);
