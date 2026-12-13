@@ -36,6 +36,19 @@ const handleWebhook = async (req, res) => {
   }
 };
 
+const getPaymentStatus = async (req, res, next) => {
+  try {
+    const data = await paymentService.getPaymentStatus(req.user.id, req.params.orderCode);
+    return res.status(200).json({
+      success: true,
+      message: 'Lấy trạng thái thanh toán thành công',
+      data,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 const getPaymentHistory = async (req, res, next) => {
   try {
     const data = await paymentService.getPaymentHistory(req.user.id);
@@ -77,6 +90,7 @@ const getInvoiceDetail = async (req, res, next) => {
 
 module.exports = {
   createPaymentLink,
+  getPaymentStatus,
   handleWebhook,
   getPaymentHistory,
   getInvoices,

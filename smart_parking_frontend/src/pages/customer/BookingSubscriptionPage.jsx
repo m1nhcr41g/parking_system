@@ -289,12 +289,10 @@ export default function BookingSubscriptionPage() {
     setSubmitting(true);
     try {
       await bookingApi.createBooking({
-        vehicle_id: Number(bookingForm.vehicle_id),
-        lot_id: Number(bookingForm.lot_id),
-        slot_id: Number(bookingForm.slot_id),
-        start_time: startDate.toISOString(),
-        end_time: endDate.toISOString(),
-        duration_hours: hours,
+        vehicleId: bookingForm.vehicle_id,
+        slotId: bookingForm.slot_id,
+        startTime: startDate.toISOString(),
+        endTime: endDate.toISOString(),
       });
       toast.success('Đặt chỗ trước thành công');
       fetchAllData();
@@ -331,12 +329,8 @@ export default function BookingSubscriptionPage() {
     setSubmitting(true);
     try {
       await bookingApi.purchaseSubscription({
-        vehicle_id: Number(subForm.vehicle_id),
-        lot_id: subForm.lot_id ? Number(subForm.lot_id) : null,
-        plan_id: Number(planId),
-        pricing_id: Number(planId),
-        start_date: subForm.start_date,
-        auto_renew: subForm.auto_renew,
+        vehicleId: subForm.vehicle_id,
+        planId,
       });
       toast.success('Đăng ký gói vé tháng thành công');
       fetchAllData();

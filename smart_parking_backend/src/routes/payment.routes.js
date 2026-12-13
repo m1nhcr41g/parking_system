@@ -5,6 +5,8 @@ const { authenticateToken } = require('../middlewares/auth.middleware');
 const { authorizeRoles } = require('../middlewares/role.middleware');
 
 router.post('/create-link', authenticateToken, paymentController.createPaymentLink);
+router.post('/payos/create-payment-link', authenticateToken, paymentController.createPaymentLink);
+router.get('/payos/status/:orderCode', authenticateToken, paymentController.getPaymentStatus);
 router.post('/webhook', paymentController.handleWebhook);
 
 // Lịch sử thanh toán & Hóa đơn của Customer

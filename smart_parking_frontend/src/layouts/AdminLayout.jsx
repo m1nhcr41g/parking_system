@@ -17,6 +17,7 @@ import {
   X,
   CarFront,
 } from 'lucide-react';
+import { useAuthStore } from '../stores/useAuthStore';
 
 const NAV_GROUPS = [
   {
@@ -31,6 +32,7 @@ const NAV_GROUPS = [
         path: '/admin/access-logs',
         label: 'Nhật ký Ra/Vào bãi',
         icon: History,
+        adminOnly: true,
       },
       {
         path: '/admin/incidents',
@@ -39,8 +41,9 @@ const NAV_GROUPS = [
       },
       {
         path: '/admin/reports',
-        label: 'Báo cáo thống kê',
+        label: 'Báo cáo & Thanh toán',
         icon: BarChart3,
+        adminOnly: true,
       },
     ],
   },
@@ -51,21 +54,25 @@ const NAV_GROUPS = [
         path: '/admin/customers',
         label: 'Quản lý Khách hàng',
         icon: Users,
+        adminOnly: true,
       },
       {
         path: '/admin/staff',
         label: 'Quản lý Nhân viên',
         icon: UserCog,
+        adminOnly: true,
       },
       {
         path: '/admin/vehicles',
         label: 'Quản lý Phương tiện',
         icon: Car,
+        adminOnly: true,
       },
       {
         path: '/admin/credentials',
         label: 'Quản lý Xác thực',
         icon: ShieldCheck,
+        adminOnly: true,
       },
     ],
   },
@@ -76,6 +83,7 @@ const NAV_GROUPS = [
         path: '/admin/payments',
         label: 'Quản lý Thanh toán',
         icon: CreditCard,
+        adminOnly: true,
       },
     ],
   },
@@ -96,26 +104,31 @@ const NAV_GROUPS = [
   },
 ];
 
-const ALL_NAV_ITEMS = NAV_GROUPS.flatMap((group) => group.items);
-
 export default function AdminLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
+  const { user, logout } = useAuthStore();
 
   const storedUser = JSON.parse(localStorage.getItem('user') || '{}');
-  const adminName = storedUser.full_name || 'admin';
-  const adminEmail = storedUser.email || 'admin@smartparking.vn';
+  const activeUser = user || storedUser;
+  const userRole = (activeUser.role || '').toUpperCase();
+  const adminName = activeUser.fullName || activeUser.full_name || 'admin';
+  const adminEmail = activeUser.email || 'admin@smartparking.vn';
   const avatarLetter = adminName.charAt(0).toUpperCase();
 
-  const currentNav = ALL_NAV_ITEMS.find((item) =>
+  const visibleNavGroups = NAV_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => !(item.adminOnly && userRole !== 'ADMIN')),
+  })).filter((group) => group.items.length > 0);
+
+  const visibleNavItems = visibleNavGroups.flatMap((group) => group.items);
+  const currentNav = visibleNavItems.find((item) =>
     location.pathname.startsWith(item.path)
   );
 
   const handleLogout = () => {
-    localStorage.removeItem('accessToken');
-    localStorage.removeItem('refreshToken');
-    localStorage.removeItem('user');
+    logout();
     navigate('/login');
   };
 
@@ -158,7 +171,7 @@ export default function AdminLayout() {
         </div>
 
         <nav className="flex-1 px-3 py-2 space-y-5 overflow-y-auto">
-          {NAV_GROUPS.map((group) => (
+          {visibleNavGroups.map((group) => (
             <div key={group.title} className="space-y-1">
               <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 {group.title}
