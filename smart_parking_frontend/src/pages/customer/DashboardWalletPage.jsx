@@ -82,7 +82,9 @@ export default function DashboardWalletPage() {
       }
 
       if (txRes.status === 'fulfilled') {
-        const rawList = txRes.value.data?.data || txRes.value.data || [];
+        const rawList = Array.isArray(txRes.value)
+          ? txRes.value
+          : txRes.value?.data?.data || txRes.value?.data || [];
         setTransactions(Array.isArray(rawList) ? rawList : []);
       } else {
         try {

@@ -49,14 +49,24 @@ const NAV_ITEMS = [
   },
 ];
 
+function getStoredUser() {
+  try {
+    return JSON.parse(localStorage.getItem('user') || '{}');
+  } catch {
+    return {};
+  }
+}
+
 export default function StaffLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
-
   const { user, refreshToken, logout } = useAuthStore();
-  const staffName = user?.fullName || user?.full_name || 'Nhân viên vận hành';
-  const staffEmail = user?.email || 'staff@smartparking.vn';
+
+  const activeUser = user || getStoredUser();
+  const staffName =
+    activeUser?.fullName || activeUser?.full_name || 'Nhân viên vận hành';
+  const staffEmail = activeUser?.email || 'staff@smartparking.vn';
   const avatarLetter = staffName.trim().charAt(0).toUpperCase() || 'S';
 
   const currentNav = NAV_ITEMS.find((item) =>

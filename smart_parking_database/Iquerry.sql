@@ -354,3 +354,50 @@ CREATE UNIQUE NONCLUSTERED INDEX UQ_vehicles_plate_not_null
 ON vehicles (plate_number)
 WHERE plate_number IS NOT NULL;
 
+--13-12-2026
+DECLARE @ConstraintName nvarchar(200);
+SELECT @ConstraintName = Name FROM sys.check_constraints 
+WHERE parent_object_id = OBJECT_ID('payments') AND definition LIKE '%type%';
+IF @ConstraintName IS NOT NULL EXEC('ALTER TABLE payments DROP CONSTRAINT ' + @ConstraintName);
+
+ALTER TABLE payments ADD CONSTRAINT CK_payments_type 
+CHECK (type IN ('GUEST_PARKING', 'SMART_PASS', 'BOOKING', 'SUBSCRIPTION', 'WALLET_TOPUP'));
+
+
+USE SmartParkingDB;
+GO
+
+-- 1. Gỡ ràng buộc UNIQUE mặc định trên 3 cột nullable của bảng payments
+DECLARE @sql NVARCHAR(MAX) = N'';
+SELECT @sql += N'ALTER TABLE dbo.payments DROP CONSTRAINT ' + QUOTENAME(tc.CONSTRAINT_NAME) + N';' + CHAR(13)
+FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS tc
+JOIN INFORMATION_SCHEMA.CONSTRAINT_COLUMN_USAGE ccu 
+    ON tc.CONSTRAINT_NAME = ccu.CONSTRAINT_NAME
+WHERE tc.TABLE_NAME = 'payments' 
+  AND tc.CONSTRAINT_TYPE = 'UNIQUE'
+  AND ccu.COLUMN_NAME IN ('booking_id', 'subscription_id', 'session_id');
+
+IF @sql <> N'' EXEC sp_executesql @sql;
+GO
+
+-- 2. Tạo Filtered Unique Index (chỉ bắt trùng khi khác NULL)
+IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'UQ_Payments_BookingId')
+    CREATE UNIQUE INDEX UQ_Payments_BookingId ON dbo.payments(booking_id) WHERE booking_id IS NOT NULL;
+
+IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'UQ_Payments_SubscriptionId')
+    CREATE UNIQUE INDEX UQ_Payments_SubscriptionId ON dbo.payments(subscription_id) WHERE subscription_id IS NOT NULL;
+
+IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'UQ_Payments_SessionId')
+    CREATE UNIQUE INDEX UQ_Payments_SessionId ON dbo.payments(session_id) WHERE session_id IS NOT NULL;
+GO
+
+-- 3. Cập nhật CHECK constraint của payments.type
+DECLARE @ConstraintName NVARCHAR(200);
+SELECT @ConstraintName = Name FROM sys.check_constraints 
+WHERE parent_object_id = OBJECT_ID('dbo.payments') AND definition LIKE '%type%';
+IF @ConstraintName IS NOT NULL EXEC('ALTER TABLE dbo.payments DROP CONSTRAINT ' + @ConstraintName);
+
+ALTER TABLE dbo.payments ADD CONSTRAINT CK_payments_type 
+CHECK (type IN ('GUEST_PARKING', 'SMART_PASS', 'BOOKING', 'SUBSCRIPTION', 'WALLET_TOPUP'));
+GO
+

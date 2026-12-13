@@ -1,227 +1,366 @@
-
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ScanLine,
   Wrench,
   ArrowDownToLine,
+  ArrowUpFromLine,
   QrCode,
   Barcode,
   CarFront,
   CheckCircle2,
   AlertCircle,
+  RefreshCw,
+  LayoutGrid,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { accessApi } from '../../api/access.api';
 import { staffApi } from '../../api/staff.api';
+import { adminApi } from '../../api/admin.api';
+
+const SLOT_STATUS_STYLE = {
+  AVAILABLE: {
+    label: 'Trống',
+    card: 'bg-emerald-50/80 border-emerald-200 text-emerald-900 hover:border-emerald-500 cursor-pointer',
+    dot: 'bg-emerald-500',
+  },
+  OCCUPIED: {
+    label: 'Có xe',
+    card: 'bg-rose-50/80 border-rose-200 text-rose-800 opacity-75 cursor-not-allowed',
+    dot: 'bg-rose-500',
+  },
+  RESERVED: {
+    label: 'Đã đặt',
+    card: 'bg-amber-50/80 border-amber-200 text-amber-800 opacity-75 cursor-not-allowed',
+    dot: 'bg-amber-500',
+  },
+  MAINTENANCE: {
+    label: 'Bảo trì',
+    card: 'bg-slate-100 border-slate-300 text-slate-500 opacity-75 cursor-not-allowed',
+    dot: 'bg-slate-500',
+  },
+};
 
 export default function StaffGatePage() {
-  const [mode, setMode] = useState('AUTO');
+  const [mode, setMode] = useState('AUTO'); // 'AUTO' | 'MANUAL'
+  const [direction, setDirection] = useState('IN'); // 'IN' | 'OUT'
   const [submitting, setSubmitting] = useState(false);
   const [lastResult, setLastResult] = useState(null);
 
-  // Check-in tự động
+  // Dữ liệu bãi đỗ, khu vực và ô đỗ
+  const [lots, setLots] = useState([]);
+  const [areas, setAreas] = useState([]);
+  const [slots, setSlots] = useState([]);
+  const [selectedAreaFilter, setSelectedAreaFilter] = useState('ALL');
+  const [loadingLotData, setLoadingLotData] = useState(false);
+
+  // Chế độ tự động: hệ thống tự xếp chỗ
   const [autoForm, setAutoForm] = useState({
     parking_lot_id: '',
-    method: 'LICENSE_PLATE',
+    method: 'LICENSE_PLATE', // 'LICENSE_PLATE' | 'QR_CODE' | 'BARCODE'
     plate_number: '',
     secure_token: '',
   });
 
-  // Check-in thủ công
-  const [manualInMode, setManualInMode] = useState('GUEST');
-
+  // Chế độ thủ công - Check-in: Staff có thể chọn ô trên sơ đồ hoặc để hệ thống tự xếp
+  const [manualInMode, setManualInMode] = useState('GUEST'); // 'GUEST' | 'REGISTERED'
   const [manualInForm, setManualInForm] = useState({
     parking_lot_id: '',
     guest_plate: '',
     vehicle_id: '',
-    vehicle_type: 'MOTORBIKE',
+    vehicle_type: 'MOTORBIKE', // 'MOTORBIKE' | 'CAR' | 'BICYCLE'
+    slot_id: '',
   });
 
-  // Xử lý lỗi API
-  const getErrorMessage = (err, fallback) => {
-    return (
-      err.response?.data?.error?.message ||
-      err.response?.data?.message ||
-      err.message ||
-      fallback
-    );
+  const activeLotId =
+    mode === 'AUTO' ? autoForm.parking_lot_id : manualInForm.parking_lot_id;
+
+  const loadLots = async () => {
+    setLoadingLotData(true);
+    try {
+      const res = await adminApi.getParkingLots();
+      const list = res.data?.data || [];
+      setLots(list);
+      if (list.length > 0) {
+        const firstActive =
+          list.find((l) => String(l.status || '').toUpperCase() === 'ACTIVE') ||
+          list[0];
+        setAutoForm((prev) => ({
+          ...prev,
+          parking_lot_id: prev.parking_lot_id || firstActive.id,
+        }));
+        setManualInForm((prev) => ({
+          ...prev,
+          parking_lot_id: prev.parking_lot_id || firstActive.id,
+        }));
+      }
+    } catch (err) {
+      toast.error(
+        err.response?.data?.message || 'Không thể tải danh sách bãi đỗ'
+      );
+    } finally {
+      setLoadingLotData(false);
+    }
   };
 
-  // ============================
-  // CHECK-IN TỰ ĐỘNG
-  // ============================
-  const handleAutoCheckIn = async (e) => {
+  const loadLotAreasAndSlots = async (lotId) => {
+    if (!lotId) {
+      setAreas([]);
+      setSlots([]);
+      return;
+    }
+    setLoadingLotData(true);
+    try {
+      const [areasRes, slotsRes] = await Promise.all([
+        adminApi.getParkingAreas(lotId),
+        adminApi.getParkingSlots(lotId),
+      ]);
+      setAreas(areasRes.data?.data || []);
+      setSlots(slotsRes.data?.data || []);
+    } catch (err) {
+      toast.error(
+        err.response?.data?.message || 'Không thể tải khu vực và ô đỗ'
+      );
+    } finally {
+      setLoadingLotData(false);
+    }
+  };
+
+  useEffect(() => {
+    loadLots();
+  }, []);
+
+  useEffect(() => {
+    if (activeLotId) {
+      setSelectedAreaFilter('ALL');
+      loadLotAreasAndSlots(activeLotId);
+    }
+  }, [activeLotId]);
+
+  const areaTypeMap = useMemo(() => {
+    const map = new Map();
+    areas.forEach((a) => {
+      map.set(String(a.id), String(a.vehicle_type || '').toUpperCase());
+    });
+    return map;
+  }, [areas]);
+
+  const displayedSlots = useMemo(() => {
+    return slots.filter((s) => {
+      if (
+        selectedAreaFilter !== 'ALL' &&
+        String(s.parking_area_id) !== String(selectedAreaFilter)
+      ) {
+        return false;
+      }
+      if (mode === 'MANUAL' && manualInMode === 'GUEST') {
+        const slotVehicleType =
+          s.vehicle_type || areaTypeMap.get(String(s.parking_area_id));
+        if (
+          slotVehicleType &&
+          String(slotVehicleType).toUpperCase() !==
+            String(manualInForm.vehicle_type).toUpperCase()
+        ) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [
+    slots,
+    selectedAreaFilter,
+    mode,
+    manualInMode,
+    manualInForm.vehicle_type,
+    areaTypeMap,
+  ]);
+
+  const selectedManualSlotObj = useMemo(
+    () =>
+      slots.find((s) => String(s.id) === String(manualInForm.slot_id)) || null,
+    [slots, manualInForm.slot_id]
+  );
+
+  const handleLotChange = (newLotId) => {
+    setAutoForm((prev) => ({ ...prev, parking_lot_id: newLotId }));
+    setManualInForm((prev) => ({
+      ...prev,
+      parking_lot_id: newLotId,
+      slot_id: '',
+    }));
+  };
+
+  const handleManualSlotClick = (slot) => {
+    if (mode !== 'MANUAL' || direction !== 'IN') return;
+
+    const st = String(slot.status || 'AVAILABLE').toUpperCase();
+    if (st !== 'AVAILABLE') {
+      toast.error(
+        `Ô ${slot.code} đang ở trạng thái ${
+          SLOT_STATUS_STYLE[st]?.label || st
+        }, không thể chọn`
+      );
+      return;
+    }
+
+    setManualInForm((prev) => ({
+      ...prev,
+      slot_id: String(prev.slot_id) === String(slot.id) ? '' : slot.id,
+    }));
+  };
+
+  const handleAutoCheckInSubmit = async (e) => {
     e.preventDefault();
 
-    const parkingLotId = autoForm.parking_lot_id.trim();
+    const lotId = autoForm.parking_lot_id.trim();
     const isPlate = autoForm.method === 'LICENSE_PLATE';
+    const plate = autoForm.plate_number.trim().toUpperCase();
+    const token = autoForm.secure_token.trim();
 
-    const plateNumber = autoForm.plate_number.trim().toUpperCase();
-    const secureToken = autoForm.secure_token.trim();
-
-    if (!parkingLotId) {
-      return toast.error('Vui lòng nhập Parking Lot ID');
+    if (!lotId) {
+      return toast.error('Vui lòng chọn bãi đỗ xe');
     }
-
-    if (isPlate && !plateNumber) {
+    if (isPlate && !plate) {
       return toast.error('Vui lòng nhập biển số xe');
     }
-
-    if (!isPlate && !secureToken) {
-      return toast.error('Vui lòng nhập secure_token');
+    if (!isPlate && !token) {
+      return toast.error(
+        'Vui lòng nhập hoặc quét mã secure_token (QR / Barcode)'
+      );
     }
 
     const payload = {
-      parking_lot_id: parkingLotId,
+      parking_lot_id: lotId,
       method: autoForm.method,
-      ...(isPlate
-        ? { plate_number: plateNumber }
-        : { secure_token: secureToken }),
+      ...(isPlate ? { plate_number: plate } : { secure_token: token }),
     };
 
     setSubmitting(true);
     setLastResult(null);
-
     try {
       const res = await accessApi.autoCheckIn(payload);
       const data = res.data?.data || res.data;
-
       setLastResult({
         success: true,
-        title: 'Check-in tự động thành công',
+        title: 'Mở barrier XE VÀO (Tự động xếp chỗ)',
         data,
       });
-
-      toast.success('Xe đã được ghi nhận vào bãi');
-
+      toast.success('Check-in tự động thành công!');
       setAutoForm((prev) => ({
         ...prev,
         plate_number: '',
         secure_token: '',
       }));
+      loadLotAreasAndSlots(lotId);
     } catch (err) {
-      const message = getErrorMessage(
-        err,
-        'Check-in tự động thất bại'
-      );
-
+      const msg =
+        err.response?.data?.error?.message ||
+        err.response?.data?.message ||
+        'Check-in tự động thất bại';
+      const code = err.response?.data?.error?.code;
       setLastResult({
         success: false,
-        title: 'Không thể cho xe vào bãi',
-        code: err.response?.data?.error?.code,
-        message,
+        title: 'Từ chối qua cổng',
+        code,
+        message: msg,
       });
-
-      toast.error(message);
+      toast.error(msg);
     } finally {
       setSubmitting(false);
     }
   };
 
-  // ============================
-  // CHECK-IN THỦ CÔNG
-  // ============================
-  const handleManualCheckIn = async (e) => {
+  const handleManualCheckInSubmit = async (e) => {
     e.preventDefault();
 
-    const parkingLotId = manualInForm.parking_lot_id.trim();
-
-    if (!parkingLotId) {
-      return toast.error('Vui lòng nhập Parking Lot ID');
+    const lotId = manualInForm.parking_lot_id.trim();
+    if (!lotId) {
+      return toast.error('Vui lòng chọn bãi đỗ xe');
     }
 
     let payload;
-
     if (manualInMode === 'REGISTERED') {
-      const vehicleId = manualInForm.vehicle_id.trim();
-
-      if (!vehicleId) {
-        return toast.error('Vui lòng nhập Vehicle ID');
+      const vehId = manualInForm.vehicle_id.trim();
+      if (!vehId) {
+        return toast.error('Vui lòng nhập Vehicle ID của phương tiện');
       }
-
       payload = {
-        parking_lot_id: parkingLotId,
-        vehicle_id: vehicleId,
+        parking_lot_id: lotId,
+        vehicle_id: vehId,
+        slot_id: manualInForm.slot_id.trim() || undefined,
       };
     } else {
-      const guestPlate = manualInForm.guest_plate
-        .trim()
-        .toUpperCase();
-
-      if (!guestPlate) {
-        return toast.error('Vui lòng nhập biển số hoặc mã xe');
+      const isBicycle = manualInForm.vehicle_type === 'BICYCLE';
+      const rawPlate = manualInForm.guest_plate.trim().toUpperCase();
+      if (!isBicycle && !rawPlate) {
+        return toast.error('Vui lòng nhập biển số khách vãng lai');
       }
 
+      const resolvedPlate =
+        rawPlate || `BIKE-${String(Date.now()).slice(-6)}`;
+
       payload = {
-        parking_lot_id: parkingLotId,
-        guest_plate: guestPlate,
+        parking_lot_id: lotId,
+        guest_plate: resolvedPlate,
         vehicle_type: manualInForm.vehicle_type,
+        slot_id: manualInForm.slot_id.trim() || undefined,
       };
     }
 
     setSubmitting(true);
     setLastResult(null);
-
     try {
       const res = await staffApi.manualCheckIn(payload);
       const data = res.data?.data || res.data;
-
       setLastResult({
         success: true,
         title: 'Check-in thủ công thành công',
         data,
       });
-
-      toast.success('Đã ghi nhận xe vào bãi');
-
+      toast.success('Đã cho xe vào bãi thủ công!');
       setManualInForm((prev) => ({
         ...prev,
         guest_plate: '',
         vehicle_id: '',
+        slot_id: '',
       }));
+      loadLotAreasAndSlots(lotId);
     } catch (err) {
-      const message = getErrorMessage(
-        err,
-        'Check-in thủ công thất bại'
-      );
-
+      const msg =
+        err.response?.data?.error?.message ||
+        err.response?.data?.message ||
+        'Check-in thủ công thất bại';
+      const code = err.response?.data?.error?.code;
       setLastResult({
         success: false,
-        title: 'Không thể cho xe vào bãi',
-        code: err.response?.data?.error?.code,
-        message,
+        title: 'Check-in thất bại',
+        code,
+        message: msg,
       });
-
-      toast.error(message);
+      toast.error(msg);
     } finally {
       setSubmitting(false);
     }
   };
 
-  // ============================
-  // GIAO DIỆN
-  // ============================
   return (
     <div className="space-y-5">
-
-      {/* Chọn chế độ check-in */}
-      <div className="bg-white border border-slate-200 rounded-xl p-4">
-        <div className="flex flex-wrap items-center gap-2">
-
+      {/* Thanh chọn Chế độ & Chiều làn xe */}
+      <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => {
               setMode('AUTO');
               setLastResult(null);
             }}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold ${
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer ${
               mode === 'AUTO'
-                ? 'bg-blue-600 text-white'
+                ? 'bg-[#2563EB] text-white'
                 : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
             }`}
           >
             <ScanLine className="w-4 h-4" />
-            Check-in tự động
+            <span>Check-in tự động</span>
           </button>
 
           <button
@@ -230,127 +369,157 @@ export default function StaffGatePage() {
               setMode('MANUAL');
               setLastResult(null);
             }}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold ${
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer ${
               mode === 'MANUAL'
-                ? 'bg-blue-600 text-white'
+                ? 'bg-[#2563EB] text-white'
                 : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
             }`}
           >
             <Wrench className="w-4 h-4" />
-            Check-in thủ công
+            <span>Check-in thủ công</span>
           </button>
+        </div>
 
-          <div className="ml-auto flex items-center gap-2 text-sm font-semibold text-emerald-700">
-            <ArrowDownToLine className="w-4 h-4" />
-            LÀN XE VÀO
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-lg">
+            <button
+              type="button"
+              onClick={() => {
+                setDirection('IN');
+                setLastResult(null);
+              }}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-bold cursor-pointer ${
+                direction === 'IN'
+                  ? 'bg-emerald-600 text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <ArrowDownToLine className="w-3.5 h-3.5" />
+              <span>XE VÀO (CHECK-IN)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setDirection('OUT');
+                setLastResult(null);
+              }}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-bold cursor-pointer ${
+                direction === 'OUT'
+                  ? 'bg-amber-600 text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <ArrowUpFromLine className="w-3.5 h-3.5" />
+              <span>XE RA (CHECK-OUT - ĐANG PHÁT TRIỂN)</span>
+            </button>
           </div>
 
+          <button
+            type="button"
+            onClick={() => activeLotId && loadLotAreasAndSlots(activeLotId)}
+            title="Cập nhật lại sơ đồ ô đỗ"
+            className="h-9 px-3 inline-flex items-center gap-1.5 text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg cursor-pointer"
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${loadingLotData ? 'animate-spin' : ''}`}
+            />
+            <span>Sơ đồ</span>
+          </button>
         </div>
       </div>
 
-      {/* Nội dung chính */}
+      {/* Lưới 2 cột: Form thao tác & Kết quả phản hồi */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-
-        {/* Form */}
         <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6">
-
-          {mode === 'AUTO' ? (
-
-            /* ============================
-               FORM CHECK-IN TỰ ĐỘNG
-            ============================ */
-            <form
-              onSubmit={handleAutoCheckIn}
-              className="space-y-4"
-            >
+          {direction === 'OUT' ? (
+            <div className="py-12 px-6 text-center border border-dashed border-amber-300 bg-amber-50/40 rounded-xl space-y-2">
+              <p className="text-sm font-bold text-amber-900">
+                Luồng Check-out đang được giữ chỗ để phát triển sau
+              </p>
+              <p className="text-xs text-amber-700">
+                Hiện tại tập trung hoàn thiện và kiểm thử luồng Check-in cho
+                Staff. Chuyển sang tab <b>XE VÀO (CHECK-IN)</b> để thao tác.
+              </p>
+            </div>
+          ) : mode === 'AUTO' ? (
+            <form onSubmit={handleAutoCheckInSubmit} className="space-y-4">
               <div>
                 <h2 className="text-base font-bold text-slate-900">
-                  Check-in tự động
+                  Check-in xe vào tự động
                 </h2>
-
-                <p className="text-xs text-slate-500 mt-1">
-                  API: /api/v1/access/check-in
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Hệ thống tự xếp chỗ trống phù hợp sau khi xác thực biển số
+                  hoặc mã QR / Barcode
                 </p>
               </div>
 
-              {/* Parking Lot ID */}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Parking Lot ID *
+                  Bãi đỗ xe *
                 </label>
-
-                <input
-                  type="text"
-                  required
-                  placeholder="UUID bãi đỗ xe"
-                  value={autoForm.parking_lot_id}
-                  onChange={(e) =>
-                    setAutoForm({
-                      ...autoForm,
-                      parking_lot_id: e.target.value,
-                    })
-                  }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono"
-                />
+                {lots.length > 0 ? (
+                  <select
+                    required
+                    value={autoForm.parking_lot_id}
+                    onChange={(e) => handleLotChange(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+                  >
+                    {lots.map((lot) => (
+                      <option key={lot.id} value={lot.id}>
+                        {lot.name} ({lot.status || 'ACTIVE'})
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    required
+                    placeholder="UUID bãi đỗ xe"
+                    value={autoForm.parking_lot_id}
+                    onChange={(e) => handleLotChange(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono"
+                  />
+                )}
               </div>
 
-              {/* Phương thức nhận diện */}
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-2">
-                  Phương thức nhận diện
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Phương thức nhận diện (method)
                 </label>
-
                 <div className="grid grid-cols-3 gap-2">
                   {[
-                    {
-                      value: 'LICENSE_PLATE',
-                      label: 'Biển số',
-                      icon: CarFront,
-                    },
-                    {
-                      value: 'QR_CODE',
-                      label: 'QR Code',
-                      icon: QrCode,
-                    },
-                    {
-                      value: 'BARCODE',
-                      label: 'Barcode',
-                      icon: Barcode,
-                    },
-                  ].map((item) => {
-                    const Icon = item.icon;
-
+                    { value: 'LICENSE_PLATE', label: 'Biển số', icon: CarFront },
+                    { value: 'QR_CODE', label: 'QR Code', icon: QrCode },
+                    { value: 'BARCODE', label: 'Barcode', icon: Barcode },
+                  ].map((m) => {
+                    const Icon = m.icon;
                     return (
                       <button
-                        key={item.value}
+                        key={m.value}
                         type="button"
                         onClick={() =>
-                          setAutoForm({
-                            ...autoForm,
-                            method: item.value,
-                          })
+                          setAutoForm({ ...autoForm, method: m.value })
                         }
-                        className={`flex items-center justify-center gap-2 py-2.5 px-2 rounded-lg border text-xs font-semibold ${
-                          autoForm.method === item.value
-                            ? 'bg-blue-600 text-white border-blue-600'
+                        className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg border text-xs font-semibold cursor-pointer ${
+                          autoForm.method === m.value
+                            ? 'bg-[#2563EB] text-white border-[#2563EB]'
                             : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                         }`}
                       >
                         <Icon className="w-4 h-4" />
-                        {item.label}
+                        <span>{m.label}</span>
                       </button>
                     );
                   })}
                 </div>
               </div>
 
-              {/* Biển số hoặc secure_token */}
               {autoForm.method === 'LICENSE_PLATE' ? (
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Biển số xe *
+                    Biển số xe (plate_number) *
                   </label>
-
                   <input
                     type="text"
                     required
@@ -368,13 +537,12 @@ export default function StaffGatePage() {
               ) : (
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Secure Token *
+                    Mã định danh thẻ (secure_token) *
                   </label>
-
                   <input
                     type="text"
                     required
-                    placeholder="Nhập hoặc quét mã QR / Barcode"
+                    placeholder="Dán hoặc quét secure_token từ QR / Barcode..."
                     value={autoForm.secure_token}
                     onChange={(e) =>
                       setAutoForm({
@@ -387,62 +555,51 @@ export default function StaffGatePage() {
                 </div>
               )}
 
+              <div className="bg-blue-50/70 border border-blue-200 rounded-lg px-3 py-2 text-xs text-blue-900">
+                Chế độ tự động: hệ thống sẽ <b>tự xếp ô trống</b> và trả về mã
+                ô ở khung kết quả bên phải.
+              </div>
+
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold disabled:opacity-50"
+                className="w-full py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold disabled:opacity-50 cursor-pointer"
               >
-                {submitting
-                  ? 'Đang xử lý...'
-                  : 'Xác nhận Check-in tự động'}
+                {submitting ? 'Đang xử lý...' : 'Xác nhận Xe vào (Tự động)'}
               </button>
             </form>
-
           ) : (
+            <form onSubmit={handleManualCheckInSubmit} className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    Check-in xe vào thủ công (Staff)
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Staff có thể bấm chọn ô trống trên sơ đồ bên dưới hoặc để
+                    hệ thống tự xếp
+                  </p>
+                </div>
 
-            /* ============================
-               FORM CHECK-IN THỦ CÔNG
-            ============================ */
-            <form
-              onSubmit={handleManualCheckIn}
-              className="space-y-4"
-            >
-              <div>
-                <h2 className="text-base font-bold text-slate-900">
-                  Check-in thủ công tại trạm
-                </h2>
-
-                <p className="text-xs text-slate-500 mt-1">
-                  Nhân viên ghi nhận xe vào bãi khi không thể xử lý tự động.
-                </p>
-              </div>
-
-              {/* Loại đối tượng */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-2">
-                  Loại phương tiện
-                </label>
-
-                <div className="grid grid-cols-2 gap-2">
+                <div className="flex gap-1 bg-slate-100 p-1 rounded-lg text-xs font-semibold">
                   <button
                     type="button"
                     onClick={() => setManualInMode('GUEST')}
-                    className={`py-2.5 rounded-lg border text-sm font-semibold ${
+                    className={`px-2.5 py-1 rounded-md cursor-pointer ${
                       manualInMode === 'GUEST'
-                        ? 'bg-blue-600 text-white border-blue-600'
-                        : 'bg-white text-slate-700 border-slate-300'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600'
                     }`}
                   >
                     Khách vãng lai
                   </button>
-
                   <button
                     type="button"
                     onClick={() => setManualInMode('REGISTERED')}
-                    className={`py-2.5 rounded-lg border text-sm font-semibold ${
+                    className={`px-2.5 py-1 rounded-md cursor-pointer ${
                       manualInMode === 'REGISTERED'
-                        ? 'bg-blue-600 text-white border-blue-600'
-                        : 'bg-white text-slate-700 border-slate-300'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600'
                     }`}
                   >
                     Xe đã đăng ký
@@ -450,123 +607,151 @@ export default function StaffGatePage() {
                 </div>
               </div>
 
-              {/* Parking Lot ID */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Parking Lot ID *
-                </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Bãi đỗ xe *
+                  </label>
+                  {lots.length > 0 ? (
+                    <select
+                      required
+                      value={manualInForm.parking_lot_id}
+                      onChange={(e) => handleLotChange(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+                    >
+                      {lots.map((lot) => (
+                        <option key={lot.id} value={lot.id}>
+                          {lot.name}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type="text"
+                      required
+                      placeholder="UUID bãi đỗ xe"
+                      value={manualInForm.parking_lot_id}
+                      onChange={(e) => handleLotChange(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono"
+                    />
+                  )}
+                </div>
 
-                <input
-                  type="text"
-                  required
-                  placeholder="UUID bãi đỗ xe"
-                  value={manualInForm.parking_lot_id}
-                  onChange={(e) =>
-                    setManualInForm({
-                      ...manualInForm,
-                      parking_lot_id: e.target.value,
-                    })
-                  }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono"
-                />
-              </div>
-
-              {manualInMode === 'GUEST' ? (
-                <>
-                  {/* Loại xe khách vãng lai */}
+                {manualInMode === 'GUEST' ? (
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
                       Loại phương tiện *
                     </label>
-
                     <select
                       value={manualInForm.vehicle_type}
                       onChange={(e) =>
                         setManualInForm({
                           ...manualInForm,
                           vehicle_type: e.target.value,
+                          slot_id: '',
                         })
                       }
                       className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
                     >
-                      <option value="MOTORBIKE">Xe máy</option>
-                      <option value="CAR">Ô tô</option>
-                      <option value="BICYCLE">Xe đạp</option>
+                      <option value="MOTORBIKE">Xe máy (MOTORBIKE)</option>
+                      <option value="CAR">Ô tô (CAR)</option>
+                      <option value="BICYCLE">Xe đạp (BICYCLE)</option>
                     </select>
                   </div>
-
-                  {/* Biển số / mã xe */}
+                ) : (
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Biển số hoặc mã xe *
+                      Vehicle ID *
                     </label>
-
                     <input
                       type="text"
                       required
-                      placeholder={
-                        manualInForm.vehicle_type === 'BICYCLE'
-                          ? 'Nhập mã nhận diện xe đạp'
-                          : 'VD: 30E-999.99'
-                      }
-                      value={manualInForm.guest_plate}
+                      placeholder="UUID phương tiện đã xác minh"
+                      value={manualInForm.vehicle_id}
                       onChange={(e) =>
                         setManualInForm({
                           ...manualInForm,
-                          guest_plate: e.target.value,
+                          vehicle_id: e.target.value,
                         })
                       }
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold uppercase"
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono"
                     />
                   </div>
-                </>
-              ) : (
-                /* Xe đã đăng ký */
+                )}
+              </div>
+
+              {manualInMode === 'GUEST' && (
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Vehicle ID *
+                    {manualInForm.vehicle_type === 'BICYCLE'
+                      ? 'Mã thẻ / Biển tạm xe đạp (tự sinh nếu trống)'
+                      : 'Biển số xe (guest_plate) *'}
                   </label>
-
                   <input
                     type="text"
-                    required
-                    placeholder="UUID phương tiện đã xác minh"
-                    value={manualInForm.vehicle_id}
+                    required={manualInForm.vehicle_type !== 'BICYCLE'}
+                    placeholder={
+                      manualInForm.vehicle_type === 'BICYCLE'
+                        ? 'Để trống để tự tạo BIKE-...'
+                        : 'VD: 30E-999.99'
+                    }
+                    value={manualInForm.guest_plate}
                     onChange={(e) =>
                       setManualInForm({
                         ...manualInForm,
-                        vehicle_id: e.target.value,
+                        guest_plate: e.target.value,
                       })
                     }
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold uppercase"
                   />
                 </div>
               )}
 
+              <div className="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs">
+                <span className="text-slate-600">
+                  Ô đỗ gán cho xe:{' '}
+                  <strong className="font-mono text-slate-900">
+                    {selectedManualSlotObj
+                      ? `${selectedManualSlotObj.code} (${
+                          selectedManualSlotObj.area_name || 'Khu vực'
+                        })`
+                      : 'Tự động xếp ô trống'}
+                  </strong>
+                </span>
+                {selectedManualSlotObj && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setManualInForm((prev) => ({ ...prev, slot_id: '' }))
+                    }
+                    className="text-[#2563EB] font-semibold hover:underline cursor-pointer"
+                  >
+                    Tự động xếp
+                  </button>
+                )}
+              </div>
+
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold disabled:opacity-50"
+                className="w-full py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold disabled:opacity-50 cursor-pointer"
               >
-                {submitting
-                  ? 'Đang tạo phiên gửi...'
-                  : 'Xác nhận cho xe vào bãi'}
+                {submitting ? 'Đang tạo phiên gửi...' : 'Cho xe vào bãi thủ công'}
               </button>
             </form>
           )}
         </div>
 
-        {/* Kết quả xử lý */}
+        {/* Cột phải: Kết quả phản hồi check-in */}
         <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6">
           <h3 className="text-sm font-bold uppercase tracking-wider text-slate-500 mb-3">
-            Kết quả check-in
+            Trạng thái cổng & Kết quả check-in
           </h3>
 
           {!lastResult ? (
             <div className="border border-dashed border-slate-300 rounded-xl p-8 text-center text-xs text-slate-500">
-              Chưa có giao dịch nào.
-              <br />
-              Nhập thông tin bên trái để thực hiện check-in.
+              Chưa có lượt check-in nào trong phiên làm việc này. Điền thông
+              tin bên trái để kiểm tra luồng xe vào.
             </div>
           ) : lastResult.success ? (
             <div className="space-y-3">
@@ -575,25 +760,30 @@ export default function StaffGatePage() {
                 <span>{lastResult.title}</span>
               </div>
 
-              <div className="bg-slate-50 rounded-xl p-4 border border-slate-200 space-y-2 text-xs">
-                {Object.entries(lastResult.data || {}).map(([key, value]) => {
-                  if (value === null || value === undefined) {
-                    return null;
+              <div className="bg-slate-50 rounded-xl p-4 border border-slate-200/80 space-y-2 text-xs">
+                {Object.entries(lastResult.data || {}).map(([k, v]) => {
+                  if (v === null || v === undefined) return null;
+                  if (typeof v === 'object') {
+                    return (
+                      <div
+                        key={k}
+                        className="border-b border-slate-200/60 pb-1.5 last:border-none"
+                      >
+                        <div className="text-slate-500 font-mono mb-1">{k}</div>
+                        <pre className="bg-white border border-slate-200 rounded-lg p-2 text-[11px] overflow-x-auto text-slate-800">
+                          {JSON.stringify(v, null, 2)}
+                        </pre>
+                      </div>
+                    );
                   }
-
                   return (
                     <div
-                      key={key}
-                      className="flex justify-between gap-3 border-b border-slate-200 pb-2 last:border-none"
+                      key={k}
+                      className="flex justify-between gap-3 border-b border-slate-200/60 pb-1.5 last:border-none"
                     >
-                      <span className="text-slate-500 font-mono">
-                        {key}
-                      </span>
-
-                      <strong className="text-slate-900 text-right break-all">
-                        {typeof value === 'object'
-                          ? JSON.stringify(value)
-                          : String(value)}
+                      <span className="text-slate-500 font-mono">{k}</span>
+                      <strong className="text-slate-900 text-right">
+                        {String(v)}
                       </strong>
                     </div>
                   );
@@ -603,26 +793,114 @@ export default function StaffGatePage() {
           ) : (
             <div className="flex items-start gap-2.5 p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm">
               <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-
               <div>
-                <div className="font-bold">
-                  {lastResult.title}
-                </div>
-
+                <div className="font-bold">{lastResult.title}</div>
                 {lastResult.code && (
-                  <div className="font-mono text-xs mt-1">
-                    Mã lỗi: {lastResult.code}
+                  <div className="font-mono text-[11px] mt-0.5 opacity-80">
+                    {lastResult.code}
                   </div>
                 )}
-
-                <div className="text-xs mt-1">
-                  {lastResult.message}
-                </div>
+                <div className="text-xs mt-1">{lastResult.message}</div>
               </div>
             </div>
           )}
         </div>
       </div>
+
+      {/* Sơ đồ ô đỗ: tương tác chọn khi Check-in thủ công, chỉ xem trạng thái khi Check-in tự động */}
+      {direction === 'IN' && (
+        <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <LayoutGrid className="w-4 h-4 text-[#2563EB]" />
+                {mode === 'MANUAL'
+                  ? `Sơ đồ chọn ô đỗ thủ công (${displayedSlots.length} ô)`
+                  : `Sơ đồ tình trạng ô đỗ hiện tại (${displayedSlots.length} ô)`}
+              </h2>
+              <div className="flex flex-wrap items-center gap-3 mt-1.5 text-[11px] text-slate-600">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                  Trống {mode === 'MANUAL' ? '(click để chọn)' : ''}
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-rose-500" />
+                  Có xe
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-slate-500" />
+                  Bảo trì
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <select
+                value={selectedAreaFilter}
+                onChange={(e) => setSelectedAreaFilter(e.target.value)}
+                className="h-8 px-2.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-[#2563EB]"
+              >
+                <option value="ALL">Tất cả khu vực</option>
+                {areas.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {displayedSlots.length === 0 ? (
+            <div className="py-8 text-center text-xs text-slate-400 bg-slate-50 rounded-lg border border-dashed border-slate-200">
+              Không có ô đỗ nào phù hợp với bộ lọc hiện tại.
+            </div>
+          ) : (
+            <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-8 gap-2.5">
+              {displayedSlots.map((slot) => {
+                const st = String(slot.status || 'AVAILABLE').toUpperCase();
+                const style =
+                  SLOT_STATUS_STYLE[st] || SLOT_STATUS_STYLE.AVAILABLE;
+                const canPick = mode === 'MANUAL' && st === 'AVAILABLE';
+                const isPicked =
+                  mode === 'MANUAL' &&
+                  String(manualInForm.slot_id) === String(slot.id);
+
+                return (
+                  <button
+                    key={slot.id}
+                    type="button"
+                    disabled={!canPick}
+                    onClick={() => handleManualSlotClick(slot)}
+                    className={`p-2.5 rounded-lg border text-left transition-all ${
+                      style.card
+                    } ${
+                      mode === 'AUTO' ? 'cursor-default' : ''
+                    } ${
+                      isPicked
+                        ? 'ring-2 ring-[#2563EB] border-[#2563EB] bg-blue-50 text-blue-950'
+                        : ''
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className={`w-2 h-2 rounded-full ${style.dot}`} />
+                      <span className="text-[10px] font-semibold">
+                        {isPicked ? 'Đã chọn' : style.label}
+                      </span>
+                    </div>
+
+                    <p className="font-mono font-bold text-sm mt-1.5 text-center">
+                      {slot.code}
+                    </p>
+                    <p className="text-[10px] text-center opacity-75 truncate mt-0.5">
+                      {slot.area_name || ''}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

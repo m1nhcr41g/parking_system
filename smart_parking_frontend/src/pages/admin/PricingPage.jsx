@@ -119,12 +119,12 @@ export default function PricingPage() {
     setEditingRule(rule);
     setFormData({
       name: rule.name || rule.rule_name || '',
-      lot_id: rule.lot_id ? String(rule.lot_id) : '',
+      lot_id: rule.parking_lot_id || rule.lot_id ? String(rule.parking_lot_id || rule.lot_id) : '',
       vehicle_type: (rule.vehicle_type || rule.vehicleType || 'CAR').toUpperCase(),
       pricing_type: (rule.pricing_type || rule.pricingType || 'HOURLY').toUpperCase(),
-      base_price: String(rule.base_price ?? rule.price ?? ''),
-      unit_price: String(rule.unit_price ?? rule.hourly_rate ?? ''),
-      daily_max_price: String(rule.daily_max_price ?? rule.max_daily_price ?? ''),
+      base_price: String(rule.first_hour_fee ?? rule.base_price ?? rule.price ?? ''),
+      unit_price: String(rule.next_hour_fee ?? rule.unit_price ?? rule.hourly_rate ?? ''),
+      daily_max_price: String(rule.max_daily_fee ?? rule.daily_max_price ?? rule.max_daily_price ?? ''),
       grace_period_minutes: String(rule.grace_period_minutes ?? 15),
       is_active: rule.is_active !== undefined ? Boolean(rule.is_active) : true,
     });
@@ -144,15 +144,11 @@ export default function PricingPage() {
     setSubmitting(true);
 
     const payload = {
-      name: formData.name.trim(),
-      lot_id: formData.lot_id ? Number(formData.lot_id) : null,
-      vehicle_type: formData.vehicle_type,
-      pricing_type: formData.pricing_type,
-      base_price: Number(formData.base_price || 0),
-      unit_price: Number(formData.unit_price || formData.base_price || 0),
-      daily_max_price: formData.daily_max_price ? Number(formData.daily_max_price) : null,
-      grace_period_minutes: Number(formData.grace_period_minutes || 0),
-      is_active: formData.is_active,
+      parkingLotId: formData.lot_id || null,
+      vehicleType: formData.vehicle_type,
+      firstHourFee: Number(formData.base_price || 0),
+      nextHourFee: Number(formData.unit_price || formData.base_price || 0),
+      maxDailyFee: formData.daily_max_price ? Number(formData.daily_max_price) : null,
     };
 
     try {
@@ -315,7 +311,7 @@ export default function PricingPage() {
                   const pType = (rule.pricing_type || rule.pricingType || 'HOURLY').toUpperCase();
                   const vCfg = VEHICLE_LABELS[vType] || VEHICLE_LABELS.CAR;
                   const isActive = rule.is_active !== undefined ? Boolean(rule.is_active) : true;
-                  const lotName = rule.lot_name || lotMap[String(rule.lot_id)] || 'Toàn hệ thống';
+                  const lotName = rule.lot_name || lotMap[String(rule.parking_lot_id || rule.lot_id)] || 'Toàn hệ thống';
 
                   return (
                     <tr key={id} className="hover:bg-slate-50/70 transition-colors">
@@ -348,13 +344,13 @@ export default function PricingPage() {
                       </td>
 
                       <td className="py-3.5 px-4 text-right font-mono font-semibold text-slate-900">
-                        {formatCurrency(rule.base_price ?? rule.price)}
+                        {formatCurrency(rule.first_hour_fee ?? rule.base_price ?? rule.price)}
                       </td>
 
                       <td className="py-3.5 px-4 text-right font-mono text-slate-600">
                         {pType === 'MONTHLY' || pType === 'SUBSCRIPTION'
                           ? '—'
-                          : `${formatCurrency(rule.unit_price ?? rule.hourly_rate)}/giờ`}
+                          : `${formatCurrency(rule.next_hour_fee ?? rule.unit_price ?? rule.hourly_rate)}/giờ`}
                       </td>
 
                       <td className="py-3.5 px-4 text-center">
