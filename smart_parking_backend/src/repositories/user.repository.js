@@ -45,7 +45,8 @@ const findById = async (id) => {
         u.email, 
         u.phone, 
         u.role, 
-        u.status, 
+        u.status,
+        u.wallet_balance, 
         u.created_at, 
         u.updated_at,
         sp.employee_id,
@@ -65,6 +66,7 @@ const findById = async (id) => {
     phone: row.phone,
     role: row.role,
     status: row.status,
+    wallet_balance: Number(row.wallet_balance || 0),
     created_at: row.created_at,
     updated_at: row.updated_at,
     staff_profile: row.role === 'STAFF' ? {

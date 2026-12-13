@@ -14,6 +14,8 @@ import BookingSubscriptionPage from './pages/customer/BookingSubscriptionPage';
 import AdminLayout from './layouts/AdminLayout';
 import AdminDashboardPage from './pages/admin/AdminDashboardPage';
 import PricingPage from './pages/admin/PricingPage';
+import CustomerManagementPage from './pages/admin/CustomerManagementPage';
+import StaffManagementPage from './pages/admin/StaffManagementPage';
 
 import StaffLayout from './layouts/StaffLayout';
 import IncidentQueuePage from './pages/staff/IncidentQueuePage';
@@ -62,7 +64,8 @@ function App() {
             <Route index element={<Navigate to="dashboard" replace />} />
             <Route path="dashboard" element={<AdminDashboardPage />} />
             <Route path="pricing" element={<PricingPage />} />
-            <Route path="users" element={<PlaceholderPage title="Quản lý Người dùng, Nhân viên & Hoàn tiền" />} />
+            <Route path="customers" element={<CustomerManagementPage />} />
+            <Route path="staff" element={<StaffManagementPage />} />
           </Route>
         </Route>
       </Routes>
