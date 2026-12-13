@@ -1,0 +1,610 @@
+.admin-staff-container {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.admin-staff-header {
+  background-color: #ffffff;
+  border-radius: 12px;
+  border: 1px solid rgba(226, 232, 240, 0.8);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+@media (min-width: 640px) {
+  .admin-staff-header {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+
+.admin-staff-header-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.admin-staff-icon-box {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background-color: #eef2ff;
+  color: #1d4ed8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.admin-staff-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.admin-staff-subtitle {
+  margin: 4px 0 0 0;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.admin-staff-btn-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 16px;
+  background-color: #1d4ed8;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  align-self: flex-start;
+  transition: background-color 0.2s;
+}
+
+@media (min-width: 640px) {
+  .admin-staff-btn-add {
+    align-self: auto;
+  }
+}
+
+.admin-staff-btn-add:hover {
+  background-color: #1e40af;
+}
+
+/* Toolbar */
+.admin-staff-toolbar {
+  background-color: #ffffff;
+  border-radius: 12px;
+  border: 1px solid rgba(226, 232, 240, 0.8);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+@media (min-width: 768px) {
+  .admin-staff-toolbar {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+
+.admin-staff-search-form {
+  flex: 1;
+  display: flex;
+  gap: 8px;
+}
+
+.admin-staff-search-wrapper {
+  position: relative;
+  flex: 1;
+}
+
+.admin-staff-search-icon {
+  width: 16px;
+  height: 16px;
+  color: #94a3b8;
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.admin-staff-search-input {
+  width: 100%;
+  padding: 8px 16px 8px 40px;
+  font-size: 14px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  outline: none;
+}
+
+.admin-staff-search-input:focus {
+  border-color: #1d4ed8;
+}
+
+.admin-staff-btn-primary {
+  padding: 8px 16px;
+  background-color: #1d4ed8;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 500;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.admin-staff-btn-primary:hover {
+  background-color: #1e40af;
+}
+
+.admin-staff-filter-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-staff-select {
+  padding: 8px 14px;
+  font-size: 14px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background-color: #ffffff;
+  color: #334155;
+  outline: none;
+}
+
+.admin-staff-btn-refresh {
+  padding: 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background-color: #ffffff;
+  color: #475569;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+}
+
+.admin-staff-btn-refresh:hover {
+  background-color: #f8fafc;
+}
+
+/* Bảng Nhân viên */
+.admin-staff-table-card {
+  background-color: #ffffff;
+  border-radius: 12px;
+  border: 1px solid rgba(226, 232, 240, 0.8);
+  overflow: hidden;
+}
+
+.admin-staff-table-scroll {
+  overflow-x: auto;
+}
+
+.admin-staff-table {
+  width: 100%;
+  text-align: left;
+  border-collapse: collapse;
+}
+
+.admin-staff-table thead tr {
+  background-color: rgba(248, 250, 252, 0.8);
+  border-bottom: 1px solid rgba(226, 232, 240, 0.8);
+}
+
+.admin-staff-table th {
+  padding: 14px 16px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #64748b;
+}
+
+.admin-staff-table th.text-right {
+  text-align: right;
+}
+
+.admin-staff-table tbody tr {
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.admin-staff-table tbody tr:hover {
+  background-color: rgba(248, 250, 252, 0.7);
+}
+
+.admin-staff-table td {
+  padding: 14px 16px;
+  font-size: 14px;
+}
+
+.admin-staff-empty-cell {
+  padding: 48px 16px !important;
+  text-align: center;
+  color: #94a3b8;
+}
+
+.admin-staff-code-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background-color: #f1f5f9;
+  color: #1e293b;
+  font-family: monospace;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.admin-staff-code-icon {
+  color: #1d4ed8;
+}
+
+.admin-staff-user-info {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.admin-staff-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 9999px;
+  background-color: #0f172a;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.admin-staff-name {
+  margin: 0;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.admin-staff-role-tag {
+  margin: 2px 0 0 0;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.admin-staff-dept {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #334155;
+}
+
+.admin-staff-dept-icon {
+  color: #94a3b8;
+  flex-shrink: 0;
+}
+
+.admin-staff-email {
+  margin: 0;
+  color: #1e293b;
+}
+
+.admin-staff-phone {
+  margin: 2px 0 0 0;
+  font-size: 12px;
+  color: #64748b;
+}
+
+/* Badge trạng thái */
+.staff-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 500;
+  border: 1px solid;
+}
+
+.staff-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+}
+
+.staff-status-active {
+  background-color: #ecfdf5;
+  color: #047857;
+  border-color: #a7f3d0;
+}
+.staff-status-active .staff-status-dot {
+  background-color: #10b981;
+}
+
+.staff-status-blocked {
+  background-color: #fffbeb;
+  color: #b45309;
+  border-color: #fde68a;
+}
+.staff-status-blocked .staff-status-dot {
+  background-color: #f59e0b;
+}
+
+.staff-status-disabled {
+  background-color: #fff1f2;
+  color: #be123c;
+  border-color: #fecdd3;
+}
+.staff-status-disabled .staff-status-dot {
+  background-color: #f43f5e;
+}
+
+/* Thao tác */
+.admin-staff-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.staff-action-btn {
+  padding: 8px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+}
+
+.staff-action-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.staff-action-activate {
+  color: #059669;
+}
+.staff-action-activate:hover {
+  background-color: #ecfdf5;
+}
+
+.staff-action-suspend {
+  color: #d97706;
+}
+.staff-action-suspend:hover {
+  background-color: #fffbeb;
+}
+
+.staff-action-resign {
+  color: #e11d48;
+}
+.staff-action-resign:hover {
+  background-color: #fff1f2;
+}
+
+/* Phân trang */
+.admin-staff-pagination {
+  padding: 12px 16px;
+  border-top: 1px solid rgba(226, 232, 240, 0.8);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #475569;
+}
+
+.admin-staff-page-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.admin-staff-page-btn {
+  padding: 6px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background-color: #ffffff;
+  color: #334155;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+}
+
+.admin-staff-page-btn:hover:not(:disabled) {
+  background-color: #f8fafc;
+}
+
+.admin-staff-page-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Modal Tạo Nhân viên */
+.staff-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background-color: rgba(15, 23, 42, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.staff-modal-card {
+  background-color: #ffffff;
+  border-radius: 16px;
+  max-width: 512px;
+  width: 100%;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1);
+  overflow: hidden;
+}
+
+.staff-modal-header {
+  padding: 16px 24px;
+  border-bottom: 1px solid #f1f5f9;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.staff-modal-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.staff-modal-subtitle {
+  margin: 2px 0 0 0;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.staff-modal-close {
+  padding: 6px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+}
+
+.staff-modal-close:hover {
+  background-color: #f1f5f9;
+  color: #334155;
+}
+
+.staff-modal-form {
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.staff-form-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+}
+
+@media (min-width: 640px) {
+  .staff-form-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.staff-form-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: #334155;
+  margin-bottom: 6px;
+}
+
+.staff-required {
+  color: #f43f5e;
+}
+
+.staff-form-input,
+.staff-form-select {
+  width: 100%;
+  padding: 8px 14px;
+  font-size: 14px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background-color: #ffffff;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.staff-form-input:focus,
+.staff-form-select:focus {
+  border-color: #1d4ed8;
+}
+
+.staff-modal-footer {
+  padding-top: 16px;
+  border-top: 1px solid #f1f5f9;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.staff-btn-cancel {
+  padding: 8px 16px;
+  border: 1px solid #e2e8f0;
+  background-color: #ffffff;
+  color: #334155;
+  font-size: 14px;
+  font-weight: 500;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.staff-btn-cancel:hover {
+  background-color: #f8fafc;
+}
+
+.staff-btn-submit {
+  padding: 8px 20px;
+  background-color: #1d4ed8;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.staff-btn-submit:hover:not(:disabled) {
+  background-color: #1e40af;
+}
+
+.staff-btn-submit:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+
+
+/* Badge phân biệt vai trò ADMIN và STAFF */
+.staff-role-pill {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.staff-role-admin {
+  background-color: #dbeafe;
+  color: #1d4ed8;
+}
+
+.staff-role-staff {
+  background-color: #f1f5f9;
+  color: #475569;
+}
+
+.staff-protected-text {
+  font-size: 12px;
+  font-style: italic;
+  color: #94a3b8;
+}

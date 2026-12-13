@@ -2,11 +2,16 @@ import { useState } from 'react';
 import { NavLink, Outlet, useNavigate, useLocation } from 'react-router';
 import {
   LayoutDashboard,
-  Tags,
+  History,
+  AlertTriangle,
+  BarChart3,
   Users,
   UserCog,
   Car,
   ShieldCheck,
+  CreditCard,
+  Building,
+  Tags,
   LogOut,
   Menu,
   X,
@@ -15,12 +20,27 @@ import {
 
 const NAV_GROUPS = [
   {
-    title: 'Giám sát vận hành',
+    title: 'Giám sát & Báo cáo',
     items: [
       {
         path: '/admin/dashboard',
         label: 'Tổng quan & Sơ đồ bãi',
         icon: LayoutDashboard,
+      },
+      {
+        path: '/admin/access-logs',
+        label: 'Nhật ký Ra/Vào bãi',
+        icon: History,
+      },
+      {
+        path: '/admin/incidents',
+        label: 'Quản lý Sự cố',
+        icon: AlertTriangle,
+      },
+      {
+        path: '/admin/reports',
+        label: 'Báo cáo thống kê',
+        icon: BarChart3,
       },
     ],
   },
@@ -50,11 +70,26 @@ const NAV_GROUPS = [
     ],
   },
   {
-    title: 'Cấu hình hệ thống',
+    title: 'Tài chính & Giao dịch',
     items: [
       {
+        path: '/admin/payments',
+        label: 'Quản lý Thanh toán',
+        icon: CreditCard,
+      },
+    ],
+  },
+  {
+    title: 'Cấu hình hạ tầng & Giá',
+    items: [
+      {
+        path: '/admin/parking',
+        label: 'Quản lý Bãi đỗ & Ô đỗ',
+        icon: Building,
+      },
+      {
         path: '/admin/pricing',
-        label: 'Bảng giá, Gói vé & QR',
+        label: 'Bảng giá & Gói vé',
         icon: Tags,
       },
     ],

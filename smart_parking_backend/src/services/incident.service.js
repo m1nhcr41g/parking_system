@@ -87,7 +87,7 @@ const getCustomerIncidents = async (userId) => {
 };
 
 const getAllIncidents = async (status) => {
-  const incidents = await incidentRepository.gettAllIncidents(status);
+  const incidents = await incidentRepository.getAllIncidents(status);
   return incidents || [];
 };
 

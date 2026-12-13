@@ -21,6 +21,9 @@ import IncidentQueuePage from './pages/staff/IncidentQueuePage';
 import AdminDashboardPage from './pages/admin/AdminDashboardPage';
 import PricingPage from './pages/admin/PricingPage';
 import AdminVehiclesPage from './pages/admin/AdminVehiclesPage';
+import CustomerManagementPage from './pages/admin/CustomerManagementPage';
+import StaffManagementPage from './pages/admin/StaffManagementPage';
+import AdminAccessLogsPage from './pages/admin/AdminAccessLogsPage';
 
 const PlaceholderPage = ({ title }) => (
   <div className="bg-white p-6 rounded-xl border border-slate-200/80">
@@ -68,12 +71,17 @@ export default function App() {
           <Route path="/admin" element={<AdminLayout />}>
             <Route index element={<Navigate to="dashboard" replace />} />
             <Route path="dashboard" element={<AdminDashboardPage />} />
-            <Route path="pricing" element={<PricingPage />} />
+            <Route path="access-logs" element={<AdminAccessLogsPage title="Nhật ký Ra/Vào bãi" />} />
+            <Route path="incidents" element={<IncidentQueuePage />} />
+            <Route path="reports" element={<PlaceholderPage title="Báo cáo thống kê" />} />
+            <Route path="customers" element={<CustomerManagementPage />} />
+            <Route path="staff" element={<StaffManagementPage />} />
             <Route path="vehicles" element={<AdminVehiclesPage />} />
-            <Route
-              path="users"
-              element={<PlaceholderPage title="Quản lý Người dùng, Nhân viên & Hoàn tiền" />}
-            />
+            <Route path="credentials" element={<PlaceholderPage title="Quản lý Xác thực" />} />
+            <Route path="payments" element={<PlaceholderPage title="Quản lý Thanh toán" />} />
+            <Route path="parking" element={<PlaceholderPage title="Quản lý Bãi đỗ & Ô đỗ" />} />
+            <Route path="pricing" element={<PricingPage />} />
+            <Route path="users" element={<Navigate to="/admin/customers" replace />} />
           </Route>
         </Route>
       </Routes>

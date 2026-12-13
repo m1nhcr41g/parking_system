@@ -17,13 +17,28 @@ import {
 import toast from 'react-hot-toast';
 import { staffApi } from '../../api/staff.api';
 
-const API_ORIGIN = 'http://localhost:5000';
+const API_ORIGIN =
+  import.meta.env.VITE_API_URL?.replace(/\/api\/v\d+\/?$/, '') ||
+  'http://localhost:5000';
 
 function resolveFileUrl(fileUrl) {
   if (!fileUrl) return '';
   if (/^https?:\/\//i.test(fileUrl)) return fileUrl;
   const normalized = fileUrl.startsWith('/') ? fileUrl : `/${fileUrl}`;
   return `${API_ORIGIN}${normalized}`;
+}
+
+function getDocumentFileUrl(vehicle) {
+  if (!vehicle) return '';
+  return (
+    vehicle.file_url ||
+    vehicle.document_file_url ||
+    vehicle.document?.file_url ||
+    vehicle.documents?.[0]?.file_url ||
+    vehicle.registration_document?.file_url ||
+    vehicle.registration_documents?.[0]?.file_url ||
+    ''
+  );
 }
 
 function formatDateTime(value) {
@@ -200,6 +215,10 @@ export default function StaffVehiclesPage() {
       (log.reason || '').toLowerCase().includes(q)
     );
   });
+
+  const docFileUrl = getDocumentFileUrl(selectedVehicle);
+  const resolvedDocUrl = resolveFileUrl(docFileUrl);
+  const isPdfDoc = /\.pdf(\?|$)/i.test(docFileUrl);
 
   return (
     <div className="space-y-5">
@@ -493,21 +512,39 @@ export default function StaffVehiclesPage() {
                   </div>
                 </div>
 
-                {selectedVehicle.file_url && (
-                  <div className="flex items-center justify-between p-3 rounded-xl border border-blue-200 bg-blue-50/60">
-                    <div className="flex items-center gap-2 text-sm text-blue-900 font-medium">
-                      <FileText className="w-4 h-4 text-[#2563EB]" />
-                      <span>Tệp giấy tờ đăng ký xe đã tải lên</span>
+                {docFileUrl ? (
+                  <div className="space-y-2.5 p-3.5 rounded-xl border border-blue-200 bg-blue-50/60">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-sm text-blue-900 font-medium">
+                        <FileText className="w-4 h-4 text-[#2563EB] shrink-0" />
+                        <span>Giấy tờ đăng ký xe đã tải lên</span>
+                      </div>
+                      <a
+                        href={resolvedDocUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#2563EB] hover:underline shrink-0"
+                      >
+                        <span>Mở tài liệu</span>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
                     </div>
-                    <a
-                      href={resolveFileUrl(selectedVehicle.file_url)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#2563EB] hover:underline"
-                    >
-                      <span>Mở tài liệu</span>
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
+
+                    {isPdfDoc ? (
+                      <p className="text-xs text-slate-600">
+                        Tệp định dạng PDF — bấm &ldquo;Mở tài liệu&rdquo; để xem toàn màn hình.
+                      </p>
+                    ) : (
+                      <img
+                        src={resolvedDocUrl}
+                        alt={`Giấy đăng ký xe ${selectedVehicle.plate_number || ''}`}
+                        className="max-h-72 w-full object-contain rounded-lg bg-white border border-slate-200"
+                      />
+                    )}
+                  </div>
+                ) : (
+                  <div className="p-3 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-500">
+                    Chưa có tệp giấy tờ đăng ký đính kèm cho phương tiện này.
                   </div>
                 )}
 
