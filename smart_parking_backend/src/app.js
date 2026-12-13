@@ -13,6 +13,7 @@ if (typeof Promise.withResolvers !== "function") {
 
 require("dotenv").config();
 
+const path = require("path");
 const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
@@ -20,11 +21,20 @@ const multer = require("multer");
 const { connectDB } = require("./config/db");
 const app = express();
 
-
 app.use(cors());
-app.use(helmet());
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: "cross-origin" }
+  })
+);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+
+// Serve thư mục file tải lên (giấy tờ đăng ký xe, v.v.)
+app.use(
+  "/uploads",
+  express.static(path.join(process.cwd(), "uploads"))
+);
 
 const authRoutes = require("./routes/auth.routes");
 const profileRoutes = require("./routes/profile.routes");
@@ -44,10 +54,11 @@ const parkingRoutes = require("./routes/parking.routes");
 const pricingRoutes = require("./routes/pricing.routes");
 const reportRoutes = require("./routes/report.routes");
 const automaticAccessRoutes = require("./routes/automatic-access.routes");
-const staffIncidentRoutes = require('./routes/staff.incident.routes');
-const initCronJobs = require('./jobs/cron.job');
-const walletRoutes = require('./routes/wallet.routes');
-const paymentRoutes = require('./routes/payment.routes');
+const staffIncidentRoutes = require("./routes/staff.incident.routes");
+const initCronJobs = require("./jobs/cron.job");
+const walletRoutes = require("./routes/wallet.routes");
+const paymentRoutes = require("./routes/payment.routes");
+
 app.get("/", (req, res) => {
   res.json({
     success: true,
@@ -64,10 +75,10 @@ app.use("/api/v1/customer/smartpass", smartpassRoutes);
 app.use("/api/v1/customer/history/access-logs", customerAccessLogRoutes);
 app.use("/api/v1/customer/bookings", bookingRoutes);
 app.use("/api/v1/customer/subscriptions", subscriptionRoutes);
-app.use('/api/v1/customer/wallet', walletRoutes);
+app.use("/api/v1/customer/wallet", walletRoutes);
 app.use("/api/v1/customer", vehicleRoutes);
 
-app.use('/api/v1/staff/incidents', staffIncidentRoutes);
+app.use("/api/v1/staff/incidents", staffIncidentRoutes);
 app.use("/api/v1/staff/access-logs", accessLogRoutes);
 app.use("/api/v1/staff", staffRoutes);
 
@@ -75,13 +86,12 @@ app.use("/api/v1/admin/credentials", credentialRoutes);
 app.use("/api/v1/admin/access-logs", adminAccessLogRoutes);
 app.use("/api/v1/admin/vehicles", adminVehicleRoutes);
 app.use("/api/v1/admin/reports", reportRoutes);
-app.use("/api/v1/admin", adminUserRoutes);
 app.use("/api/v1/admin", parkingRoutes);
+app.use("/api/v1/admin", adminUserRoutes);
 app.use("/api/v1/admin", pricingRoutes);
 
-
 app.use("/api/v1/access", automaticAccessRoutes);
-app.use('/api/v1/payment', paymentRoutes);
+app.use("/api/v1/payment", paymentRoutes);
 
 app.use((err, req, res, next) => {
   if (
@@ -140,21 +150,19 @@ app.use((req, res) => {
 });
 
 app.use((err, req, res, next) => {
-  // Lấy status code từ error (mặc định 500 nếu là lỗi hệ thống không lường trước)
   const statusCode = err.statusCode || 500;
-  
-  // Xác định mã lỗi code
-  let errorCode = 'INTERNAL_SERVER_ERROR';
-  if (statusCode === 400) errorCode = 'BAD_REQUEST';
-  else if (statusCode === 401) errorCode = 'UNAUTHORIZED';
-  else if (statusCode === 403) errorCode = 'FORBIDDEN';
-  else if (statusCode === 404) errorCode = 'NOT_FOUND';
+
+  let errorCode = "INTERNAL_SERVER_ERROR";
+  if (statusCode === 400) errorCode = "BAD_REQUEST";
+  else if (statusCode === 401) errorCode = "UNAUTHORIZED";
+  else if (statusCode === 403) errorCode = "FORBIDDEN";
+  else if (statusCode === 404) errorCode = "NOT_FOUND";
 
   return res.status(statusCode).json({
     success: false,
     error: {
       code: errorCode,
-      message: err.message || 'Lỗi bên phía server'
+      message: err.message || "Lỗi bên phía server"
     }
   });
 });

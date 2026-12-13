@@ -1,4 +1,3 @@
-
 const smartpassRepository = require("../repositories/smartpass.repository");
 const { generateQrToken } = require("./qr.service");
 

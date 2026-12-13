@@ -1,6 +1,63 @@
 const adminVehicleRepository = require("../repositories/admin-vehicle.repository");
 
+const VEHICLE_TYPES = ["CAR", "MOTORBIKE", "BICYCLE"];
+
+const VERIFY_STATUSES = [
+  "PENDING",
+  "UNDER_REVIEW",
+  "VERIFIED",
+  "REJECTED",
+  "EXPIRED"
+];
+
 const ALLOWED_STATUSES = ["ACTIVE", "INACTIVE", "SUSPENDED"];
+
+async function getVehicles(filters = {}) {
+  const page = Number(filters.page ?? 1);
+  const limit = Number(filters.limit ?? 10);
+
+  if (!Number.isInteger(page) || page < 1) {
+    const error = new Error("Số trang không hợp lệ");
+    error.code = "INVALID_PAGE";
+    throw error;
+  }
+
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+    const error = new Error("Limit phải từ 1 đến 100");
+    error.code = "INVALID_LIMIT";
+    throw error;
+  }
+
+  if (filters.type && !VEHICLE_TYPES.includes(filters.type)) {
+    const error = new Error("Loại phương tiện không hợp lệ");
+    error.code = "INVALID_VEHICLE_TYPE";
+    throw error;
+  }
+
+  if (
+    filters.verify_status &&
+    !VERIFY_STATUSES.includes(filters.verify_status)
+  ) {
+    const error = new Error("Trạng thái xác minh không hợp lệ");
+    error.code = "INVALID_VERIFY_STATUS";
+    throw error;
+  }
+
+  if (filters.status && !ALLOWED_STATUSES.includes(filters.status)) {
+    const error = new Error("Trạng thái phương tiện không hợp lệ");
+    error.code = "INVALID_VEHICLE_STATUS";
+    throw error;
+  }
+
+  return await adminVehicleRepository.getVehicles({
+    search: filters.search?.trim(),
+    type: filters.type,
+    verify_status: filters.verify_status,
+    status: filters.status,
+    page,
+    limit
+  });
+}
 
 async function updateVehicleStatus(vehicleId, status, statusReason, adminId) {
   if (typeof vehicleId !== "string" || !vehicleId.trim()) {
@@ -63,4 +120,4 @@ async function updateVehicleStatus(vehicleId, status, statusReason, adminId) {
   }
 }
 
-module.exports = { updateVehicleStatus };
+module.exports = { getVehicles, updateVehicleStatus };

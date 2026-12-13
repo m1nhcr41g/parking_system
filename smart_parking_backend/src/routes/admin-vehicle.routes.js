@@ -8,5 +8,6 @@ const { authorizeRoles } = require("../middlewares/role.middleware");
 router.use(authenticateToken, authorizeRoles("ADMIN"));
 
 router.patch("/:id/status", adminVehicleController.updateVehicleStatus);
+router.get("/", adminVehicleController.getVehicles);
 
 module.exports = router;

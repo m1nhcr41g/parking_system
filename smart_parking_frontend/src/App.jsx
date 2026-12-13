@@ -8,6 +8,8 @@ import CustomerLayout from './layouts/CustomerLayout';
 import ProfilePage from './pages/customer/ProfilePage';
 import IncidentPage from './pages/customer/IncidentPage';
 import HistoryPage from './pages/customer/HistoryPage';
+import VehiclesPage from './pages/customer/VehiclesPage';
+import SmartPassPage from './pages/customer/SmartPassPage';
 import DashboardWalletPage from './pages/customer/DashboardWalletPage';
 import BookingSubscriptionPage from './pages/customer/BookingSubscriptionPage';
 import PaymentResultPage from './pages/customer/PaymentResultPage';
@@ -17,9 +19,17 @@ import AdminDashboardPage from './pages/admin/AdminDashboardPage';
 import PricingPage from './pages/admin/PricingPage';
 import CustomerManagementPage from './pages/admin/CustomerManagementPage';
 import StaffManagementPage from './pages/admin/StaffManagementPage';
+import AdminAccessLogsPage from './pages/admin/AdminAccessLogsPage';
+import AdminVehiclesPage from './pages/admin/AdminVehiclesPage';
+import AdminCredentialsPage from './pages/admin/AdminCredentialsPage';
+import ParkingManagementPage from './pages/admin/ParkingManagementPage';
 import ReportsPage from './pages/admin/ReportsPage';
 
 import StaffLayout from './layouts/StaffLayout';
+import StaffGatePage from './pages/staff/StaffGatePage';
+import StaffVehiclesPage from './pages/staff/StaffVehiclesPage';
+import StaffSessionsPage from './pages/staff/StaffSessionsPage';
+import StaffAccessLogsPage from './pages/staff/StaffAccessLogsPage';
 import IncidentQueuePage from './pages/staff/IncidentQueuePage';
 
 const PlaceholderPage = ({ title }) => (
@@ -48,8 +58,8 @@ function App() {
             <Route path="history" element={<HistoryPage />} />
             <Route path="incidents" element={<IncidentPage />} />
             <Route path="profile" element={<ProfilePage />} />
-            <Route path="vehicles" element={<PlaceholderPage title="Quản lý Phương tiện & Upload giấy tờ" />} />
-            <Route path="smartpass" element={<PlaceholderPage title="Quản lý Thẻ SmartPass & AutoPay" />} />
+            <Route path="vehicles" element={<VehiclesPage />} />
+            <Route path="smartpass" element={<SmartPassPage />} />
           </Route>
 
           <Route path="/dashboard" element={<CustomerLayout />}>
@@ -59,34 +69,36 @@ function App() {
             <Route path="history" element={<HistoryPage />} />
             <Route path="incidents" element={<IncidentPage />} />
             <Route path="profile" element={<ProfilePage />} />
-            <Route path="vehicles" element={<PlaceholderPage title="Quản lý Phương tiện & Upload giấy tờ" />} />
-            <Route path="smartpass" element={<PlaceholderPage title="Quản lý Thẻ SmartPass & AutoPay" />} />
+            <Route path="vehicles" element={<VehiclesPage />} />
+            <Route path="smartpass" element={<SmartPassPage />} />
           </Route>
         </Route>
 
         <Route element={<ProtectedRoute allowedRoles={['STAFF', 'ADMIN']} />}>
           <Route path="/staff" element={<StaffLayout />}>
             <Route index element={<Navigate to="gate" replace />} />
-            <Route path="gate" element={<PlaceholderPage title="Trạm kiểm soát Ra/Vào" />} />
-            <Route path="vehicles" element={<PlaceholderPage title="Duyệt hồ sơ xe" />} />
-            <Route path="sessions" element={<PlaceholderPage title="Phiên đang gửi" />} />
+            <Route path="gate" element={<StaffGatePage />} />
+            <Route path="vehicles" element={<StaffVehiclesPage />} />
+            <Route path="sessions" element={<StaffSessionsPage />} />
+            <Route path="access-logs" element={<StaffAccessLogsPage />} />
             <Route path="incidents" element={<IncidentQueuePage />} />
+            <Route path="parking" element={<ParkingManagementPage />} />
           </Route>
 
           <Route path="/admin" element={<AdminLayout />}>
             <Route index element={<Navigate to="dashboard" replace />} />
             <Route path="dashboard" element={<AdminDashboardPage />} />
             <Route path="incidents" element={<IncidentQueuePage />} />
-            <Route path="parking" element={<PlaceholderPage title="Quản lý Bãi đỗ & Ô đỗ" />} />
+            <Route path="parking" element={<ParkingManagementPage />} />
             <Route path="pricing" element={<PricingPage />} />
 
             <Route element={<ProtectedRoute allowedRoles={['ADMIN']} />}>
               <Route path="reports" element={<ReportsPage />} />
-              <Route path="access-logs" element={<PlaceholderPage title="Nhật ký Ra/Vào bãi" />} />
+              <Route path="access-logs" element={<AdminAccessLogsPage />} />
               <Route path="customers" element={<CustomerManagementPage />} />
               <Route path="staff" element={<StaffManagementPage />} />
-              <Route path="vehicles" element={<PlaceholderPage title="Quản lý Phương tiện" />} />
-              <Route path="credentials" element={<PlaceholderPage title="Quản lý Xác thực" />} />
+              <Route path="vehicles" element={<AdminVehiclesPage />} />
+              <Route path="credentials" element={<AdminCredentialsPage />} />
               <Route path="payments" element={<PlaceholderPage title="Quản lý Thanh toán" />} />
               <Route path="users" element={<Navigate to="/admin/customers" replace />} />
             </Route>

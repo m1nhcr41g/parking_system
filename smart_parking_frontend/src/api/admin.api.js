@@ -20,8 +20,10 @@ export const adminApi = {
 
   getSlotsByLot: (lotId, params) =>
     axiosClient.get(`/admin/parking-lots/${lotId}/slots`, { params }),
-  getParkingSlots: (lotId, params) =>
-    axiosClient.get('/admin/parking-slots', { params: { lotId, ...params } }),
+  getParkingSlots: (lotId, params = {}) =>
+    axiosClient.get('/admin/parking-slots', {
+      params: { ...params, ...(lotId ? { lotId } : {}) },
+    }),
   getSlotsByArea: (areaId) =>
     axiosClient.get('/admin/parking-slots', { params: { areaId } }),
   createParkingSlot: (data) => axiosClient.post('/admin/parking-slots', data),
@@ -36,8 +38,15 @@ export const adminApi = {
 
   getPricingRules: (params) => axiosClient.get('/admin/pricing-rules', { params }),
   createPricingRule: (data) => axiosClient.post('/admin/pricing-rules', data),
-  updatePricingRule: (id, data) => axiosClient.post('/admin/pricing-rules', data),
+  updatePricingRule: (id, data) => axiosClient.post('/admin/pricing-rules', { data }),
   deletePricingRule: (id) => axiosClient.delete(`/admin/pricing-rules/${id}`),
+
+  getVehicles: (params = {}) => axiosClient.get('/admin/vehicles', { params }),
+  updateVehicleStatus: (id, payload) =>
+    axiosClient.patch(`/admin/vehicles/${id}/status`, payload),
+  getCredentials: (params = {}) => axiosClient.get('/admin/credentials', { params }),
+  reissueCredential: (vehicleId) =>
+    axiosClient.post('/admin/credentials/reissue', { vehicle_id: vehicleId }),
 
   getUsers: (params) => axiosClient.get('/admin/users', { params }),
   getUserById: (id) => axiosClient.get(`/admin/users/${id}`),
