@@ -38,4 +38,34 @@ async function updateVehicleStatus(req, res) {
   }
 }
 
-module.exports = { updateVehicleStatus };
+
+async function getVehicles(req, res) {
+  try {
+    const result = await adminVehicleService.getVehicles(req.query);
+
+    return res.status(200).json({
+      success: true,
+      message: "Lấy danh sách phương tiện thành công",
+      data: result
+    });
+  } catch (error) {
+    const knownErrors = {
+      INVALID_PAGE: 400,
+      INVALID_LIMIT: 400,
+      INVALID_VEHICLE_TYPE: 400,
+      INVALID_VERIFY_STATUS: 400,
+      INVALID_VEHICLE_STATUS: 400
+    };
+
+    return res.status(knownErrors[error.code] || 500).json({
+      success: false,
+      message: error.message || "Lỗi máy chủ",
+      data: null,
+      error: {
+        code: error.code || "INTERNAL_SERVER_ERROR"
+      }
+    });
+  }
+}
+
+module.exports = { updateVehicleStatus, getVehicles };

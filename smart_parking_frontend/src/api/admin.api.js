@@ -16,4 +16,9 @@ export const adminApi={
     createPricingRule: (data) => axiosClient.post('/admin/pricing', data),
     updatePricingRule: (id, data) => axiosClient.put(`/admin/pricing/${id}`, data),
     deletePricingRule: (id) => axiosClient.delete(`/admin/pricing/${id}`),
+
+    getVehicles: (params = {}) =>
+    axiosClient.get('/admin/vehicles', { params }),
+    updateVehicleStatus: (id, payload) =>
+    axiosClient.patch(`/admin/vehicles/${id}/status`, payload),
 }

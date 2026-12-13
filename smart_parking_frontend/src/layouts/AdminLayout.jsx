@@ -4,29 +4,64 @@ import {
   LayoutDashboard,
   Tags,
   Users,
+  UserCog,
+  Car,
+  ShieldCheck,
   LogOut,
   Menu,
   X,
   CarFront,
 } from 'lucide-react';
 
-const NAV_ITEMS = [
+const NAV_GROUPS = [
   {
-    path: '/admin/dashboard',
-    label: 'Tổng quan & Sơ đồ bãi',
-    icon: LayoutDashboard,
+    title: 'Giám sát vận hành',
+    items: [
+      {
+        path: '/admin/dashboard',
+        label: 'Tổng quan & Sơ đồ bãi',
+        icon: LayoutDashboard,
+      },
+    ],
   },
   {
-    path: '/admin/pricing',
-    label: 'Bảng giá, Gói vé & QR',
-    icon: Tags,
+    title: 'Người dùng & Phương tiện',
+    items: [
+      {
+        path: '/admin/customers',
+        label: 'Quản lý Khách hàng',
+        icon: Users,
+      },
+      {
+        path: '/admin/staff',
+        label: 'Quản lý Nhân viên',
+        icon: UserCog,
+      },
+      {
+        path: '/admin/vehicles',
+        label: 'Quản lý Phương tiện',
+        icon: Car,
+      },
+      {
+        path: '/admin/credentials',
+        label: 'Quản lý Xác thực',
+        icon: ShieldCheck,
+      },
+    ],
   },
   {
-    path: '/admin/users',
-    label: 'Nhân viên & Hoàn tiền',
-    icon: Users,
+    title: 'Cấu hình hệ thống',
+    items: [
+      {
+        path: '/admin/pricing',
+        label: 'Bảng giá, Gói vé & QR',
+        icon: Tags,
+      },
+    ],
   },
 ];
+
+const ALL_NAV_ITEMS = NAV_GROUPS.flatMap((group) => group.items);
 
 export default function AdminLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -38,7 +73,7 @@ export default function AdminLayout() {
   const adminEmail = storedUser.email || 'admin@smartparking.vn';
   const avatarLetter = adminName.charAt(0).toUpperCase();
 
-  const currentNav = NAV_ITEMS.find((item) =>
+  const currentNav = ALL_NAV_ITEMS.find((item) =>
     location.pathname.startsWith(item.path)
   );
 
@@ -87,30 +122,34 @@ export default function AdminLayout() {
           </button>
         </div>
 
-        <nav className="flex-1 px-3 py-3 space-y-1.5 overflow-y-auto">
-          <div className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-            Danh mục quản trị
-          </div>
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            return (
-              <NavLink
-                key={item.path}
-                to={item.path}
-                onClick={() => setSidebarOpen(false)}
-                className={({ isActive }) =>
-                  `flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors ${
-                    isActive
-                      ? 'bg-[#1D4ED8] text-white shadow-sm shadow-blue-950/50'
-                      : 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
-                  }`
-                }
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span>{item.label}</span>
-              </NavLink>
-            );
-          })}
+        <nav className="flex-1 px-3 py-2 space-y-5 overflow-y-auto">
+          {NAV_GROUPS.map((group) => (
+            <div key={group.title} className="space-y-1">
+              <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                {group.title}
+              </div>
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <NavLink
+                    key={item.path}
+                    to={item.path}
+                    onClick={() => setSidebarOpen(false)}
+                    className={({ isActive }) =>
+                      `flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                        isActive
+                          ? 'bg-[#1D4ED8] text-white shadow-sm shadow-blue-950/50'
+                          : 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
+                      }`
+                    }
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span>{item.label}</span>
+                  </NavLink>
+                );
+              })}
+            </div>
+          ))}
         </nav>
 
         <div className="p-4 border-t border-slate-800/80">

@@ -20,6 +20,7 @@ import StaffAccessLogsPage from './pages/staff/StaffAccessLogsPage';
 import IncidentQueuePage from './pages/staff/IncidentQueuePage';
 import AdminDashboardPage from './pages/admin/AdminDashboardPage';
 import PricingPage from './pages/admin/PricingPage';
+import AdminVehiclesPage from './pages/admin/AdminVehiclesPage';
 
 const PlaceholderPage = ({ title }) => (
   <div className="bg-white p-6 rounded-xl border border-slate-200/80">
@@ -68,6 +69,7 @@ export default function App() {
             <Route index element={<Navigate to="dashboard" replace />} />
             <Route path="dashboard" element={<AdminDashboardPage />} />
             <Route path="pricing" element={<PricingPage />} />
+            <Route path="vehicles" element={<AdminVehiclesPage />} />
             <Route
               path="users"
               element={<PlaceholderPage title="Quản lý Người dùng, Nhân viên & Hoàn tiền" />}

@@ -217,8 +217,7 @@ export default function VehiclesPage() {
             fd.append('issuing_authority', form.issuing_authority.trim());
           }
           if (form.file) {
-            fd.append('file', form.file);
-            fd.append('document', form.file);
+            fd.append("registration_document", form.file);
           }
         }
 
