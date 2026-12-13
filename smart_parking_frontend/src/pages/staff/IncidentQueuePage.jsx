@@ -214,8 +214,7 @@ export default function IncidentQueuePage() {
 
       await staffApi.updateIncidentStatus(id, {
         status: nextStatus,
-        staff_note: staffNote.trim(),
-        resolution_note: staffNote.trim(),
+        resolutionNote: staffNote.trim(),
       });
 
       toast.success(

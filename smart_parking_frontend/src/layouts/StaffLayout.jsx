@@ -10,6 +10,7 @@ import {
   X,
   CarFront,
 } from 'lucide-react';
+import { useAuthStore } from '../stores/useAuthStore';
 
 const NAV_ITEMS = [
   {
@@ -38,10 +39,12 @@ export default function StaffLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
+  const { user, logout } = useAuthStore();
 
   const storedUser = JSON.parse(localStorage.getItem('user') || '{}');
-  const staffName = storedUser.full_name || 'staff';
-  const staffEmail = storedUser.email || 'staff@smartparking.vn';
+  const activeUser = user || storedUser;
+  const staffName = activeUser.fullName || activeUser.full_name || 'staff';
+  const staffEmail = activeUser.email || 'staff@smartparking.vn';
   const avatarLetter = staffName.charAt(0).toUpperCase();
 
   const currentNav = NAV_ITEMS.find((item) =>
@@ -49,9 +52,7 @@ export default function StaffLayout() {
   );
 
   const handleLogout = () => {
-    localStorage.removeItem('access_token');
-    localStorage.removeItem('refresh_token');
-    localStorage.removeItem('user');
+    logout();
     navigate('/login');
   };
 

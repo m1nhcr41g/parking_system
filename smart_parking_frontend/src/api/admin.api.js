@@ -1,23 +1,25 @@
 import axiosClient from './axiosClient';
 
 export const adminApi = {
-  // --- BÁO CÁO & TỔNG QUAN ---
+  getDashboardStats: (params) => axiosClient.get('/admin/reports/dashboard', { params }),
   getOverviewReport: (params) => axiosClient.get('/admin/reports/overview', { params }),
   getRevenueReport: (params) => axiosClient.get('/admin/reports/revenue', { params }),
+  getAllPayments: (params) => axiosClient.get('/admin/reports/payments', { params }),
+  getPaymentDetail: (id) => axiosClient.get(`/admin/reports/payments/${id}`),
+  refundPayment: (id) => axiosClient.put(`/admin/reports/payments/${id}/refund`),
 
-  // --- QUẢN LÝ BÃI ĐỖ (PARKING LOTS) ---
   getParkingLots: () => axiosClient.get('/admin/parking-lots'),
   createParkingLot: (data) => axiosClient.post('/admin/parking-lots', data),
   updateParkingLot: (id, data) => axiosClient.put(`/admin/parking-lots/${id}`, data),
   deleteParkingLot: (id) => axiosClient.delete(`/admin/parking-lots/${id}`),
 
-  // --- QUẢN LÝ KHU VỰC (PARKING AREAS) ---
   getParkingAreas: (lotId) => axiosClient.get(`/admin/parking-lots/${lotId}/areas`),
   createParkingArea: (data) => axiosClient.post('/admin/parking-areas', data),
   updateParkingArea: (id, data) => axiosClient.put(`/admin/parking-areas/${id}`, data),
   deleteParkingArea: (id) => axiosClient.delete(`/admin/parking-areas/${id}`),
 
-  // --- QUẢN LÝ Ô ĐỖ (PARKING SLOTS) ---
+  getSlotsByLot: (lotId, params) =>
+    axiosClient.get(`/admin/parking-lots/${lotId}/slots`, { params }),
   getParkingSlots: (lotId, params) =>
     axiosClient.get('/admin/parking-slots', { params: { lotId, ...params } }),
   getSlotsByArea: (areaId) =>
@@ -25,16 +27,18 @@ export const adminApi = {
   createParkingSlot: (data) => axiosClient.post('/admin/parking-slots', data),
   createBatchSlots: (data) => axiosClient.post('/admin/parking-slots/batch', data),
   updateParkingSlot: (id, data) => axiosClient.put(`/admin/parking-slots/${id}`, data),
-  updateSlotStatus: (slotId, status) =>
-    axiosClient.put(`/admin/parking-slots/${slotId}/status`, { status }),
+  updateSlotStatus: (slotId, data) =>
+    axiosClient.put(
+      `/admin/parking-slots/${slotId}/status`,
+      typeof data === 'string' ? { status: data } : data
+    ),
   deleteParkingSlot: (id) => axiosClient.delete(`/admin/parking-slots/${id}`),
 
-  // --- QUẢN LÝ BẢNG GIÁ & GÓI VÉ ---
-  getPricingRules: () => axiosClient.get('/admin/pricing-rules'),
+  getPricingRules: (params) => axiosClient.get('/admin/pricing-rules', { params }),
   createPricingRule: (data) => axiosClient.post('/admin/pricing-rules', data),
-  updatePricingRule: (id, data) => axiosClient.post('/admin/pricing-rules', { id, ...data }),
+  updatePricingRule: (id, data) => axiosClient.post('/admin/pricing-rules', data),
+  deletePricingRule: (id) => axiosClient.delete(`/admin/pricing-rules/${id}`),
 
-  // --- QUẢN LÝ NGƯỜI DÙNG & NHÂN VIÊN ---
   getUsers: (params) => axiosClient.get('/admin/users', { params }),
   getUserById: (id) => axiosClient.get(`/admin/users/${id}`),
   updateUserStatus: (id, status) => axiosClient.patch(`/admin/users/${id}/status`, { status }),

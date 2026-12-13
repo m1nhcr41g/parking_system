@@ -136,8 +136,16 @@ class AdminService {
     return await pricingRepository.updateSubscriptionPlan(id, data);
   }
 
-  async getAllPayments(type, status) {
-    return await reportRepository.getAllPayments(type, status);
+  async getAllPayments(filters) {
+    return await reportRepository.getAllPayments(filters);
+  }
+
+  async getPaymentById(paymentId) {
+    const payment = await reportRepository.getPaymentById(paymentId);
+    if (!payment) {
+      throw new Error('Không tìm thấy giao dịch thanh toán!');
+    }
+    return payment;
   }
 
   async refundPayment(paymentId) {
@@ -146,6 +154,10 @@ class AdminService {
       throw new Error('Giao dịch không tồn tại hoặc chưa thanh toán thành công để hoàn tiền!');
     }
     return refunded;
+  }
+
+  async getRevenueReport(filters) {
+    return await reportRepository.getRevenueReport(filters);
   }
 
   async getDashboardMetrics() {

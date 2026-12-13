@@ -20,36 +20,43 @@ import './CustomerLayout.css';
 const MENU_ITEMS = [
   {
     path: '/customer/dashboard',
+    aliases: ['/dashboard/wallet'],
     label: 'Tổng quan & Ví SmartPay',
     icon: LayoutDashboard,
   },
   {
     path: '/customer/vehicles',
+    aliases: ['/dashboard/vehicles'],
     label: 'Phương tiện của tôi',
     icon: Car,
   },
   {
     path: '/customer/smartpass',
+    aliases: ['/dashboard/smartpass'],
     label: 'Thẻ SmartPass & AutoPay',
     icon: QrCode,
   },
   {
     path: '/customer/bookings',
+    aliases: ['/dashboard/bookings'],
     label: 'Đặt chỗ & Vé tháng',
     icon: CalendarCheck,
   },
   {
     path: '/customer/history',
+    aliases: ['/dashboard/history'],
     label: 'Quản lý lịch sử',
     icon: History,
   },
   {
     path: '/customer/incidents',
+    aliases: ['/dashboard/incidents'],
     label: 'Báo cáo sự cố',
     icon: AlertTriangle,
   },
   {
     path: '/customer/profile',
+    aliases: ['/dashboard/profile'],
     label: 'Hồ sơ cá nhân',
     icon: UserCircle,
   },
@@ -61,7 +68,11 @@ export default function CustomerLayout() {
   const { user, refreshToken, logout } = useAuthStore();
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  const currentMenu = MENU_ITEMS.find((item) => location.pathname.startsWith(item.path));
+  const isMenuMatch = (item) =>
+    location.pathname.startsWith(item.path) ||
+    Boolean(item.aliases?.some((alias) => location.pathname.startsWith(alias)));
+
+  const currentMenu = MENU_ITEMS.find(isMenuMatch);
   const pageTitle = currentMenu ? currentMenu.label : 'Cổng khách hàng';
 
   const handleLogout = async () => {
@@ -113,7 +124,7 @@ export default function CustomerLayout() {
                 to={item.path}
                 onClick={() => setMobileOpen(false)}
                 className={({ isActive }) =>
-                  `sidebar-link ${isActive ? 'active' : ''}`
+                  `sidebar-link ${isActive || isMenuMatch(item) ? 'active' : ''}`
                 }
               >
                 <Icon size={18} />

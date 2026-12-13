@@ -7,15 +7,20 @@ const createPaymentLink = async (userId, { amount, description, orderCode }) => 
     orderCode ||
     Number(`${Date.now().toString().slice(-6)}${Math.floor(10 + Math.random() * 90)}`);
 
+  const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
+
   const paymentData = {
     orderCode: uniqueOrderCode,
     amount: Number(amount),
     description: description || 'Nap tien vi SmartParking',
-    cancelUrl: 'http://localhost:3000/payment/cancel',
-    returnUrl: 'http://localhost:3000/payment/success',
+    cancelUrl: `${frontendUrl}/payment/cancel`,
+    returnUrl: `${frontendUrl}/payment/success`,
   };
 
-  const paymentLinkData = await payOS.createPaymentLink(paymentData);
+  const paymentLinkData =
+    typeof payOS.createPaymentLink === 'function'
+      ? await payOS.createPaymentLink(paymentData)
+      : await payOS.paymentRequests.create(paymentData);
 
   const pool = await poolPromise;
   await pool
@@ -32,11 +37,98 @@ const createPaymentLink = async (userId, { amount, description, orderCode }) => 
     checkoutUrl: paymentLinkData.checkoutUrl,
     qrCode: paymentLinkData.qrCode,
     orderCode: uniqueOrderCode,
+    amount: Number(amount),
+    description: paymentData.description,
+    accountNumber: paymentLinkData.accountNumber,
+    accountName: paymentLinkData.accountName,
+    bin: paymentLinkData.bin,
+  };
+};
+
+const getPaymentStatus = async (userId, orderCode) => {
+  const numericOrderCode = Number(orderCode);
+  if (!Number.isFinite(numericOrderCode)) {
+    const err = new Error('Mã đơn hàng không hợp lệ');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const pool = await poolPromise;
+  const result = await pool
+    .request()
+    .input('orderCode', sql.BigInt, numericOrderCode)
+    .input('userId', sql.VarChar(36), userId)
+    .query(`
+      SELECT id, user_id, type, amount, status, method, order_code, created_at
+      FROM payments
+      WHERE order_code = @orderCode AND user_id = @userId;
+    `);
+
+  const payment = result.recordset[0];
+  if (!payment) {
+    const err = new Error('Không tìm thấy giao dịch thanh toán');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  if (payment.status === 'PENDING') {
+    try {
+      const linkInfo =
+        typeof payOS.getPaymentLinkInformation === 'function'
+          ? await payOS.getPaymentLinkInformation(numericOrderCode)
+          : await payOS.paymentRequests?.get?.(numericOrderCode);
+
+      if (linkInfo?.status === 'PAID') {
+        const updateResult = await pool
+          .request()
+          .input('orderCode', sql.BigInt, numericOrderCode)
+          .query(`
+            UPDATE payments
+            SET status = 'PAID'
+            OUTPUT INSERTED.user_id, INSERTED.amount, INSERTED.type
+            WHERE order_code = @orderCode AND status = 'PENDING';
+          `);
+
+        const paidRecord = updateResult.recordset[0];
+        if (paidRecord && paidRecord.type === 'WALLET_TOPUP' && paidRecord.user_id) {
+          await walletRepository.topUp(
+            paidRecord.user_id,
+            Number(paidRecord.amount),
+            `Nạp tiền qua payOS (Mã đơn: ${numericOrderCode})`
+          );
+        }
+        payment.status = 'PAID';
+      } else if (linkInfo?.status === 'CANCELLED') {
+        await pool
+          .request()
+          .input('orderCode', sql.BigInt, numericOrderCode)
+          .query(`
+            UPDATE payments
+            SET status = 'CANCELLED'
+            WHERE order_code = @orderCode AND status = 'PENDING';
+          `);
+        payment.status = 'CANCELLED';
+      }
+    } catch {
+      // Keep current DB status if payOS lookup is unavailable
+    }
+  }
+
+  return {
+    orderCode: Number(payment.order_code),
+    status: payment.status,
+    amount: Number(payment.amount),
+    type: payment.type,
+    method: payment.method,
+    createdAt: payment.created_at,
   };
 };
 
 const handleWebhook = async (webhookBody) => {
-  const webhookData = payOS.verifyPaymentWebhookData(webhookBody);
+  const webhookData =
+    typeof payOS.verifyPaymentWebhookData === 'function'
+      ? payOS.verifyPaymentWebhookData(webhookBody)
+      : await payOS.webhooks.verify(webhookBody);
 
   if (webhookData && webhookData.code === '00') {
     const orderCode = webhookData.orderCode;
@@ -159,6 +251,7 @@ const getInvoiceDetail = async (userId, invoiceId) => {
 
 module.exports = {
   createPaymentLink,
+  getPaymentStatus,
   handleWebhook,
   getPaymentHistory,
   getInvoices,
