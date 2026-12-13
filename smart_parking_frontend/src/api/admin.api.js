@@ -18,15 +18,12 @@ export const adminApi = {
   deleteParkingArea: (id) => axiosClient.delete(`/admin/parking-areas/${id}`),
 
   // --- QUẢN LÝ Ô ĐỖ (PARKING SLOTS) ---
-  getParkingSlots: (lotId, params) =>
-    axiosClient.get('/admin/parking-slots', { params: { lotId, ...params } }),
-  getSlotsByArea: (areaId) =>
-    axiosClient.get('/admin/parking-slots', { params: { areaId } }),
+  getParkingSlots: (lotId, params) => axiosClient.get('/admin/parking-slots', { params: { lotId, ...params } }),
+  getSlotsByArea: (areaId) =>axiosClient.get('/admin/parking-slots', { params: { areaId } }),
   createParkingSlot: (data) => axiosClient.post('/admin/parking-slots', data),
   createBatchSlots: (data) => axiosClient.post('/admin/parking-slots/batch', data),
   updateParkingSlot: (id, data) => axiosClient.put(`/admin/parking-slots/${id}`, data),
-  updateSlotStatus: (slotId, status) =>
-    axiosClient.put(`/admin/parking-slots/${slotId}/status`, { status }),
+  updateSlotStatus: (slotId, status) =>axiosClient.put(`/admin/parking-slots/${slotId}/status`, { status }),
   deleteParkingSlot: (id) => axiosClient.delete(`/admin/parking-slots/${id}`),
 
   // --- QUẢN LÝ BẢNG GIÁ & GÓI VÉ ---
@@ -36,11 +33,11 @@ export const adminApi = {
   deletePricingRule: (id) => axiosClient.delete(`/admin/pricing-rules/${id}`),
 
   // --- QUẢN LÝ PHƯƠNG TIỆN ---
-  getVehicles: (params = {}) =>
-    axiosClient.get('/admin/vehicles', { params }),
-  updateVehicleStatus: (id, payload) =>
-    axiosClient.patch(`/admin/vehicles/${id}/status`, payload),
-
+  getVehicles: (params = {}) => axiosClient.get('/admin/vehicles', { params }),
+  updateVehicleStatus: (id, payload) => axiosClient.patch(`/admin/vehicles/${id}/status`, payload),
+  getCredentials: (params = {}) => axiosClient.get('/admin/credentials', { params }),
+  reissueCredential: (vehicleId) => axiosClient.post('/admin/credentials/reissue', { vehicle_id: vehicleId }),
+    
   // --- QUẢN LÝ NGƯỜI DÙNG & NHÂN VIÊN ---
   getUsers: (params) => axiosClient.get('/admin/users', { params }),
   getUserById: (id) => axiosClient.get(`/admin/users/${id}`),

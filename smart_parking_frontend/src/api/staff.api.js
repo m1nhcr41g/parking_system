@@ -47,7 +47,7 @@ export const staffApi = {
     axiosClient.get(`/staff/incidents/${id}`),
 
   updateIncidentStatus: (id, data) =>
-    axiosClient.put(`/staff/incidents/${id}/status`, data),
+    axiosClient.put(`/staff/incidents/${id}/verify`, data),
 
   reissueLostQr: (id, data) =>
     axiosClient.post(`/staff/incidents/${id}/reissue-qr`, data),
