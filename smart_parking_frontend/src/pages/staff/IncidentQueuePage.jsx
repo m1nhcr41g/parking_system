@@ -140,7 +140,7 @@ export default function IncidentQueuePage() {
         item.customer_name || item.full_name || item.user_name || ''
       ).toLowerCase();
       const desc = String(
-        item.description || item.title || ''
+        item.note || item.description || item.title || ''
       ).toLowerCase();
 
       const matchSearch =
@@ -200,27 +200,14 @@ export default function IncidentQueuePage() {
 
     setSubmitting(true);
     try {
-      if (
-        incidentType === 'LOST_QR' &&
-        reissueQrChecked &&
-        nextStatus === 'RESOLVED'
-      ) {
-        await staffApi.reissueLostQr(id, {
-          vehicle_id: selectedIncident.vehicle_id,
-          smartpass_id: selectedIncident.smartpass_id,
-          staff_note: staffNote.trim(),
-        });
-      }
-
       await staffApi.updateIncidentStatus(id, {
         status: nextStatus,
-        staff_note: staffNote.trim(),
-        resolution_note: staffNote.trim(),
+        resolutionNote: staffNote.trim(),
       });
 
       toast.success(
         reissueQrChecked && incidentType === 'LOST_QR' && nextStatus === 'RESOLVED'
-          ? 'Đã cấp lại mã QR mới và đóng phiếu sự cố'
+          ? 'Đã xử lý yêu cầu cấp lại mã QR và đóng phiếu sự cố'
           : 'Đã cập nhật trạng thái xử lý sự cố'
       );
       closeProcessModal();
@@ -416,7 +403,7 @@ export default function IncidentQueuePage() {
 
                       <td className="py-3.5 px-4 max-w-xs">
                         <p className="text-slate-700 line-clamp-2">
-                          {item.description || item.title || 'Không có mô tả chi tiết'}
+                          {item.note || item.description || item.title || 'Không có mô tả chi tiết'}
                         </p>
                       </td>
 
@@ -515,7 +502,8 @@ export default function IncidentQueuePage() {
                     Mô tả từ khách hàng:
                   </p>
                   <p className="text-slate-800 leading-relaxed bg-white p-2.5 rounded-lg border border-slate-200/60">
-                    {selectedIncident.description ||
+                    {selectedIncident.note ||
+                      selectedIncident.description ||
                       selectedIncident.title ||
                       'Không có nội dung chi tiết'}
                   </p>

@@ -75,8 +75,8 @@ app.use("/api/v1/admin/credentials", credentialRoutes);
 app.use("/api/v1/admin/access-logs", adminAccessLogRoutes);
 app.use("/api/v1/admin/vehicles", adminVehicleRoutes);
 app.use("/api/v1/admin/reports", reportRoutes);
-app.use("/api/v1/admin", adminUserRoutes);
 app.use("/api/v1/admin", parkingRoutes);
+app.use("/api/v1/admin", adminUserRoutes);
 app.use("/api/v1/admin", pricingRoutes);
 
 

@@ -5,6 +5,7 @@ import {
   FileCheck2,
   Car,
   AlertTriangle,
+  LayoutGrid,
   LogOut,
   Menu,
   X,
@@ -31,6 +32,11 @@ const NAV_ITEMS = [
     path: '/staff/incidents',
     label: 'Xử lý sự cố',
     icon: AlertTriangle,
+  },
+  {
+    path: '/staff/parking',
+    label: 'Sơ đồ & Bãi đỗ',
+    icon: LayoutGrid,
   },
 ];
 

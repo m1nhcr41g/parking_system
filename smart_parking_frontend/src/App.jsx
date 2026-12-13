@@ -16,6 +16,7 @@ import AdminDashboardPage from './pages/admin/AdminDashboardPage';
 import PricingPage from './pages/admin/PricingPage';
 import CustomerManagementPage from './pages/admin/CustomerManagementPage';
 import StaffManagementPage from './pages/admin/StaffManagementPage';
+import ParkingManagementPage from './pages/admin/ParkingManagementPage';
 
 import StaffLayout from './layouts/StaffLayout';
 import IncidentQueuePage from './pages/staff/IncidentQueuePage';
@@ -56,6 +57,7 @@ function App() {
             <Route path="vehicles" element={<PlaceholderPage title="Duyệt hồ sơ xe" />} />
             <Route path="sessions" element={<PlaceholderPage title="Phiên đang gửi" />} />
             <Route path="incidents" element={<IncidentQueuePage />} />
+            <Route path="parking" element={<ParkingManagementPage />} />
           </Route>
         </Route>
 
@@ -71,7 +73,7 @@ function App() {
             <Route path="vehicles" element={<PlaceholderPage title="Quản lý Phương tiện" />} />
             <Route path="credentials" element={<PlaceholderPage title="Quản lý Xác thực" />} />
             <Route path="payments" element={<PlaceholderPage title="Quản lý Thanh toán" />} />
-            <Route path="parking" element={<PlaceholderPage title="Quản lý Bãi đỗ & Ô đỗ" />} />
+            <Route path="parking" element={<ParkingManagementPage />} />
             <Route path="pricing" element={<PricingPage />} />
             <Route path="users" element={<Navigate to="/admin/customers" replace />} />
           </Route>
