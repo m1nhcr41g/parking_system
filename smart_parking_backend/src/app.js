@@ -58,24 +58,29 @@ app.get("/", (req, res) => {
 initCronJobs();
 app.use("/api/v1/auth", authRoutes);
 app.use("/api/v1/users", profileRoutes);
+
 app.use("/api/v1/customer/incidents", customerIncidentRoutes);
-app.use("/api/v1/customer", vehicleRoutes);
 app.use("/api/v1/customer/smartpass", smartpassRoutes);
 app.use("/api/v1/customer/history/access-logs", customerAccessLogRoutes);
 app.use("/api/v1/customer/bookings", bookingRoutes);
 app.use("/api/v1/customer/subscriptions", subscriptionRoutes);
-app.use("/api/v1/staff", staffRoutes);
+app.use('/api/v1/customer/wallet', walletRoutes);
+app.use("/api/v1/customer", vehicleRoutes);
+
+app.use('/api/v1/staff/incidents', staffIncidentRoutes);
 app.use("/api/v1/staff/access-logs", accessLogRoutes);
+app.use("/api/v1/staff", staffRoutes);
+
 app.use("/api/v1/admin/credentials", credentialRoutes);
 app.use("/api/v1/admin/access-logs", adminAccessLogRoutes);
 app.use("/api/v1/admin/vehicles", adminVehicleRoutes);
+app.use("/api/v1/admin/reports", reportRoutes);
 app.use("/api/v1/admin", adminUserRoutes);
 app.use("/api/v1/admin", parkingRoutes);
 app.use("/api/v1/admin", pricingRoutes);
-app.use("/api/v1/admin/reports", reportRoutes);
+
+
 app.use("/api/v1/access", automaticAccessRoutes);
-app.use('/api/v1/staff/incidents', staffIncidentRoutes);
-app.use('/api/v1/customer/wallet', walletRoutes);
 app.use('/api/v1/payment', paymentRoutes);
 
 app.use((err, req, res, next) => {

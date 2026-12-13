@@ -116,11 +116,18 @@ class AdminService {
     }
   }
 
+  async getAllPricingRules() {
+    return await pricingRepository.getAllPricingRules();
+  }
 
   async upsertPricingRule(data) {
     return await pricingRepository.upsertPricingRule(data);
   }
 
+  async getAllSubscriptionPlans() {
+    return await pricingRepository.getAllSubscriptionPlans();
+  }
+  
   async createSubscriptionPlan(data) {
     return await pricingRepository.createSubscriptionPlan(data);
   }

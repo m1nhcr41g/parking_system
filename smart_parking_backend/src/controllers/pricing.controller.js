@@ -1,12 +1,30 @@
 const adminService = require('../services/admin.service');
 
 class PricingController {
+  async getAllPricingRules(req, res) {
+    try {
+      const rules = await adminService.getAllPricingRules();
+      return res.status(200).json({ success: true, data: rules });
+    } catch (error) {
+      return res.status(500).json({ success: false, message: error.message });
+    }
+  }
+
   async upsertPricingRule(req, res) {
     try {
       const rule = await adminService.upsertPricingRule(req.body);
       return res.status(200).json({ success: true, message: 'Cấu hình giá vé vãng lai thành công', data: rule });
     } catch (error) {
       return res.status(400).json({ success: false, message: error.message });
+    }
+  }
+
+  async getAllSubscriptionPlans(req, res) {
+    try {
+      const plans = await adminService.getAllSubscriptionPlans();
+      return res.status(200).json({ success: true, data: plans });
+    } catch (error) {
+      return res.status(500).json({ success: false, message: error.message });
     }
   }
 

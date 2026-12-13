@@ -3,6 +3,7 @@ import { NavLink, Outlet, useNavigate, useLocation } from 'react-router';
 import {
   LayoutDashboard,
   History,
+  AlertTriangle,
   BarChart3,
   Users,
   UserCog,
@@ -30,6 +31,11 @@ const NAV_GROUPS = [
         path: '/admin/access-logs',
         label: 'Nhật ký Ra/Vào bãi',
         icon: History,
+      },
+      {
+        path: '/admin/incidents',
+        label: 'Quản lý Sự cố',
+        icon: AlertTriangle,
       },
       {
         path: '/admin/reports',
