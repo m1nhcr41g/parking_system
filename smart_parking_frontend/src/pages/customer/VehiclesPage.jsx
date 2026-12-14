@@ -77,6 +77,9 @@ export default function VehiclesPage() {
   const [detailVehicle, setDetailVehicle] = useState(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
 
+  const isBicycle = form.type === 'BICYCLE';
+  const isMotorized = !isBicycle;
+
   const fetchVehicles = async () => {
     setLoading(true);
     try {
@@ -98,6 +101,25 @@ export default function VehiclesPage() {
     fetchVehicles();
   }, []);
 
+  const handleTypeChange = (nextType) => {
+    setForm((prev) => ({
+      ...prev,
+      type: nextType,
+      ...(nextType === 'BICYCLE'
+        ? {
+            plate_number: '',
+            chassis_number: '',
+            engine_number: '',
+            document_number: '',
+            owner_name: '',
+            registration_date: '',
+            issuing_authority: '',
+            file: null,
+          }
+        : {}),
+    }));
+  };
+
   const openCreateModal = () => {
     setEditingVehicle(null);
     setForm(INITIAL_FORM);
@@ -105,17 +127,19 @@ export default function VehiclesPage() {
   };
 
   const openEditModal = async (vehicle) => {
+    const vType = vehicle.type || 'MOTORBIKE';
+    const vIsBicycle = vType === 'BICYCLE';
     setEditingVehicle(vehicle);
     setFormModalOpen(true);
     setForm({
-      type: vehicle.type || 'MOTORBIKE',
-      plate_number: vehicle.plate_number || '',
+      type: vType,
+      plate_number: vIsBicycle ? '' : vehicle.plate_number || '',
       brand: vehicle.brand || '',
       model: vehicle.model || '',
       color: vehicle.color || '',
       manufacture_year: vehicle.manufacture_year || '',
-      chassis_number: vehicle.chassis_number || '',
-      engine_number: vehicle.engine_number || '',
+      chassis_number: vIsBicycle ? '' : vehicle.chassis_number || '',
+      engine_number: vIsBicycle ? '' : vehicle.engine_number || '',
       document_type: 'CAVET',
       document_number: '',
       owner_name: '',
@@ -128,15 +152,24 @@ export default function VehiclesPage() {
       const res = await vehicleApi.getById(vehicle.id);
       const detail = res.data?.data || res.data;
       if (detail) {
+        const detailType = detail.type || vType;
+        const detailIsBicycle = detailType === 'BICYCLE';
         setForm((prev) => ({
           ...prev,
-          plate_number: detail.plate_number ?? prev.plate_number,
+          type: detailType,
+          plate_number: detailIsBicycle
+            ? ''
+            : detail.plate_number ?? prev.plate_number,
           brand: detail.brand ?? prev.brand,
           model: detail.model ?? prev.model,
           color: detail.color ?? prev.color,
           manufacture_year: detail.manufacture_year ?? prev.manufacture_year,
-          chassis_number: detail.chassis_number ?? prev.chassis_number,
-          engine_number: detail.engine_number ?? prev.engine_number,
+          chassis_number: detailIsBicycle
+            ? ''
+            : detail.chassis_number ?? prev.chassis_number,
+          engine_number: detailIsBicycle
+            ? ''
+            : detail.engine_number ?? prev.engine_number,
         }));
       }
     } catch {
@@ -169,28 +202,31 @@ export default function VehiclesPage() {
     try {
       if (editingVehicle) {
         const updatePayload = {
-          plate_number: form.plate_number?.trim() || null,
+          plate_number: isMotorized ? form.plate_number?.trim() || null : null,
           brand: form.brand?.trim() || null,
           model: form.model?.trim() || null,
           color: form.color?.trim() || null,
           manufacture_year: form.manufacture_year
             ? Number(form.manufacture_year)
             : null,
-          chassis_number: form.chassis_number?.trim() || null,
-          engine_number: form.engine_number?.trim() || null,
+          chassis_number: isMotorized
+            ? form.chassis_number?.trim() || null
+            : null,
+          engine_number: isMotorized
+            ? form.engine_number?.trim() || null
+            : null,
         };
         await vehicleApi.update(editingVehicle.id, updatePayload);
         toast.success('Cập nhật phương tiện thành công!');
       } else {
-        const requiresDoc = form.type !== 'BICYCLE';
-        if (requiresDoc && !form.file) {
+        if (isMotorized && !form.file) {
           setSubmitting(false);
           return toast.error('Vui lòng tải lên ảnh/file giấy tờ đăng ký xe');
         }
 
         const fd = new FormData();
         fd.append('type', form.type);
-        if (form.plate_number.trim()) {
+        if (isMotorized && form.plate_number.trim()) {
           fd.append('plate_number', form.plate_number.trim().toUpperCase());
         }
         if (form.brand.trim()) fd.append('brand', form.brand.trim());
@@ -199,14 +235,14 @@ export default function VehiclesPage() {
         if (form.manufacture_year) {
           fd.append('manufacture_year', String(form.manufacture_year));
         }
-        if (form.chassis_number.trim()) {
+        if (isMotorized && form.chassis_number.trim()) {
           fd.append('chassis_number', form.chassis_number.trim());
         }
-        if (form.engine_number.trim()) {
+        if (isMotorized && form.engine_number.trim()) {
           fd.append('engine_number', form.engine_number.trim());
         }
 
-        if (requiresDoc) {
+        if (isMotorized) {
           fd.append('document_type', form.document_type);
           fd.append('document_number', form.document_number.trim());
           fd.append('owner_name', form.owner_name.trim());
@@ -217,12 +253,16 @@ export default function VehiclesPage() {
             fd.append('issuing_authority', form.issuing_authority.trim());
           }
           if (form.file) {
-            fd.append("registration_document", form.file);
+            fd.append('registration_document', form.file);
           }
         }
 
         await vehicleApi.create(fd);
-        toast.success('Đăng ký phương tiện thành công! Hồ sơ đang chờ xác minh.');
+        toast.success(
+          isBicycle
+            ? 'Đăng ký xe đạp thành công!'
+            : 'Đăng ký phương tiện thành công! Hồ sơ đang chờ xác minh.'
+        );
       }
 
       setFormModalOpen(false);
@@ -239,7 +279,10 @@ export default function VehiclesPage() {
   };
 
   const handleDelete = async (vehicle) => {
-    const label = vehicle.plate_number || vehicle.model || 'phương tiện này';
+    const label =
+      vehicle.plate_number ||
+      [vehicle.brand, vehicle.model].filter(Boolean).join(' ') ||
+      (vehicle.type === 'BICYCLE' ? 'xe đạp này' : 'phương tiện này');
     if (!window.confirm(`Ngừng kích hoạt / xóa ${label}?`)) return;
 
     try {
@@ -265,6 +308,8 @@ export default function VehiclesPage() {
       (v.model || '').toLowerCase().includes(q);
     return matchType && matchQuery;
   });
+
+  const detailIsBicycle = detailVehicle?.type === 'BICYCLE';
 
   return (
     <div className="flex flex-col gap-5">
@@ -356,6 +401,7 @@ export default function VehiclesPage() {
             };
             const BadgeIcon = badge.icon;
             const isCar = v.type === 'CAR';
+            const cardIsBicycle = v.type === 'BICYCLE';
 
             return (
               <div
@@ -375,14 +421,17 @@ export default function VehiclesPage() {
                 </div>
 
                 <div className="text-lg font-bold text-slate-900">
-                  {v.plate_number ||
-                    (v.type === 'BICYCLE'
-                      ? 'XE ĐẠP (KHÔNG BIỂN)'
-                      : 'Chưa có biển số')}
+                  {cardIsBicycle
+                    ? [v.brand, v.model].filter(Boolean).join(' ') || 'Xe đạp'
+                    : v.plate_number || 'Chưa có biển số'}
                 </div>
                 <div className="text-[13px] text-slate-500">
-                  {[v.brand, v.model, v.color].filter(Boolean).join(' • ') ||
-                    'Chưa cập nhật model'}
+                  {cardIsBicycle
+                    ? [v.color, v.manufacture_year ? `SX ${v.manufacture_year}` : '']
+                        .filter(Boolean)
+                        .join(' • ') || 'Xe đạp cá nhân'
+                    : [v.brand, v.model, v.color].filter(Boolean).join(' • ') ||
+                      'Chưa cập nhật model'}
                 </div>
 
                 <div className="flex justify-between text-xs text-slate-600 pt-1.5 border-t border-slate-100">
@@ -446,7 +495,13 @@ export default function VehiclesPage() {
           >
             <div className="flex items-center justify-between mb-4">
               <h3 className="m-0 text-lg font-bold text-slate-900">
-                {editingVehicle ? 'Cập nhật phương tiện' : 'Đăng ký phương tiện mới'}
+                {editingVehicle
+                  ? isBicycle
+                    ? 'Cập nhật xe đạp'
+                    : 'Cập nhật phương tiện'
+                  : isBicycle
+                  ? 'Đăng ký xe đạp'
+                  : 'Đăng ký phương tiện mới'}
               </h3>
               <button
                 type="button"
@@ -465,7 +520,7 @@ export default function VehiclesPage() {
                   </label>
                   <select
                     value={form.type}
-                    onChange={(e) => setForm({ ...form, type: e.target.value })}
+                    onChange={(e) => handleTypeChange(e.target.value)}
                     className="px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900 bg-white"
                   >
                     {VEHICLE_TYPES.map((t) => (
@@ -477,29 +532,38 @@ export default function VehiclesPage() {
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="flex flex-col gap-1">
-                  <label className="text-[13px] font-semibold text-slate-700">
-                    Biển số xe {form.type !== 'BICYCLE' ? '*' : ''}
-                  </label>
-                  <input
-                    type="text"
-                    required={form.type !== 'BICYCLE'}
-                    placeholder="VD: 29A-123.45"
-                    value={form.plate_number}
-                    onChange={(e) =>
-                      setForm({ ...form, plate_number: e.target.value })
-                    }
-                    className="px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900"
-                  />
-                </div>
+              <div
+                className={`grid grid-cols-1 ${
+                  isMotorized ? 'sm:grid-cols-2' : ''
+                } gap-3`}
+              >
+                {isMotorized && (
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[13px] font-semibold text-slate-700">
+                      Biển số xe *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="VD: 29A-123.45"
+                      value={form.plate_number}
+                      onChange={(e) =>
+                        setForm({ ...form, plate_number: e.target.value })
+                      }
+                      className="px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900"
+                    />
+                  </div>
+                )}
+
                 <div className="flex flex-col gap-1">
                   <label className="text-[13px] font-semibold text-slate-700">
                     Màu sắc
                   </label>
                   <input
                     type="text"
-                    placeholder="VD: Đen, Trắng..."
+                    placeholder={
+                      isBicycle ? 'VD: Đen nhám, Xanh rêu...' : 'VD: Đen, Trắng...'
+                    }
                     value={form.color}
                     onChange={(e) => setForm({ ...form, color: e.target.value })}
                     className="px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900"
@@ -514,7 +578,9 @@ export default function VehiclesPage() {
                   </label>
                   <input
                     type="text"
-                    placeholder="VD: Honda, Toyota..."
+                    placeholder={
+                      isBicycle ? 'VD: Giant, Trek, Asama...' : 'VD: Honda, Toyota...'
+                    }
                     value={form.brand}
                     onChange={(e) => setForm({ ...form, brand: e.target.value })}
                     className="px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900"
@@ -526,7 +592,9 @@ export default function VehiclesPage() {
                   </label>
                   <input
                     type="text"
-                    placeholder="VD: Air Blade, Vios..."
+                    placeholder={
+                      isBicycle ? 'VD: Escape 3, Marlin 5...' : 'VD: Air Blade, Vios...'
+                    }
                     value={form.model}
                     onChange={(e) => setForm({ ...form, model: e.target.value })}
                     className="px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900"
@@ -534,7 +602,11 @@ export default function VehiclesPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div
+                className={`grid grid-cols-1 ${
+                  isMotorized ? 'sm:grid-cols-3' : ''
+                } gap-3`}
+              >
                 <div className="flex flex-col gap-1">
                   <label className="text-[13px] font-semibold text-slate-700">
                     Năm sản xuất
@@ -551,35 +623,40 @@ export default function VehiclesPage() {
                     className="px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900"
                   />
                 </div>
-                <div className="flex flex-col gap-1">
-                  <label className="text-[13px] font-semibold text-slate-700">
-                    Số khung
-                  </label>
-                  <input
-                    type="text"
-                    value={form.chassis_number}
-                    onChange={(e) =>
-                      setForm({ ...form, chassis_number: e.target.value })
-                    }
-                    className="px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900"
-                  />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <label className="text-[13px] font-semibold text-slate-700">
-                    Số máy
-                  </label>
-                  <input
-                    type="text"
-                    value={form.engine_number}
-                    onChange={(e) =>
-                      setForm({ ...form, engine_number: e.target.value })
-                    }
-                    className="px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900"
-                  />
-                </div>
+
+                {isMotorized && (
+                  <>
+                    <div className="flex flex-col gap-1">
+                      <label className="text-[13px] font-semibold text-slate-700">
+                        Số khung
+                      </label>
+                      <input
+                        type="text"
+                        value={form.chassis_number}
+                        onChange={(e) =>
+                          setForm({ ...form, chassis_number: e.target.value })
+                        }
+                        className="px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900"
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <label className="text-[13px] font-semibold text-slate-700">
+                        Số máy
+                      </label>
+                      <input
+                        type="text"
+                        value={form.engine_number}
+                        onChange={(e) =>
+                          setForm({ ...form, engine_number: e.target.value })
+                        }
+                        className="px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900"
+                      />
+                    </div>
+                  </>
+                )}
               </div>
 
-              {!editingVehicle && form.type !== 'BICYCLE' && (
+              {!editingVehicle && isMotorized && (
                 <div className="bg-slate-50 border border-slate-200 rounded-[10px] p-3.5 flex flex-col gap-3">
                   <div className="flex items-center gap-1.5 text-[13px] font-bold text-blue-700">
                     <FileText size={16} />
@@ -737,10 +814,12 @@ export default function VehiclesPage() {
               </div>
             ) : (
               <div className="flex flex-col gap-2.5 text-sm">
-                <div className="flex justify-between gap-3 pb-2 border-b border-slate-100">
-                  <span className="text-slate-500">Biển số:</span>
-                  <strong>{detailVehicle.plate_number || '—'}</strong>
-                </div>
+                {!detailIsBicycle && (
+                  <div className="flex justify-between gap-3 pb-2 border-b border-slate-100">
+                    <span className="text-slate-500">Biển số:</span>
+                    <strong>{detailVehicle.plate_number || '—'}</strong>
+                  </div>
+                )}
                 <div className="flex justify-between gap-3 pb-2 border-b border-slate-100">
                   <span className="text-slate-500">Loại xe:</span>
                   <strong>{detailVehicle.type || '—'}</strong>
@@ -761,14 +840,18 @@ export default function VehiclesPage() {
                   <span className="text-slate-500">Năm SX:</span>
                   <strong>{detailVehicle.manufacture_year || '—'}</strong>
                 </div>
-                <div className="flex justify-between gap-3 pb-2 border-b border-slate-100">
-                  <span className="text-slate-500">Số khung:</span>
-                  <strong>{detailVehicle.chassis_number || '—'}</strong>
-                </div>
-                <div className="flex justify-between gap-3 pb-2 border-b border-slate-100">
-                  <span className="text-slate-500">Số máy:</span>
-                  <strong>{detailVehicle.engine_number || '—'}</strong>
-                </div>
+                {!detailIsBicycle && (
+                  <>
+                    <div className="flex justify-between gap-3 pb-2 border-b border-slate-100">
+                      <span className="text-slate-500">Số khung:</span>
+                      <strong>{detailVehicle.chassis_number || '—'}</strong>
+                    </div>
+                    <div className="flex justify-between gap-3 pb-2 border-b border-slate-100">
+                      <span className="text-slate-500">Số máy:</span>
+                      <strong>{detailVehicle.engine_number || '—'}</strong>
+                    </div>
+                  </>
+                )}
                 <div className="flex justify-between gap-3 pb-2 border-b border-slate-100">
                   <span className="text-slate-500">Xác minh:</span>
                   <strong>{detailVehicle.verify_status || '—'}</strong>
