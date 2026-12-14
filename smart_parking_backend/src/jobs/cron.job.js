@@ -12,6 +12,13 @@ const initCronJobs = () => {
         console.log(`Chuyen ${expiredBookings.length} don dat cho sang EXPIRED`);
       }
 
+      const autoRenewals = await subscriptionRepository.processDueAutoRenewals();
+      if (autoRenewals.renewed > 0 || autoRenewals.disabled > 0) {
+        console.log(
+          `Tu dong gia han ${autoRenewals.renewed} goi; tat tu dong gia han ${autoRenewals.disabled} goi`
+        );
+      }
+
       const expiredSubs = await subscriptionRepository.expireOverdueSubscriptions();
       if (expiredSubs && expiredSubs.length > 0) {
         console.log(`Chuyen ${expiredSubs.length} ve thang sang EXPIRED`);

@@ -45,46 +45,73 @@ class WalletRepository {
     }
   }
 
+  async deductBalanceInTransaction(
+    transaction,
+    userId,
+    amount,
+    description = 'Thanh toán phí dịch vụ'
+  ) {
+    if (!Number.isFinite(Number(amount)) || Number(amount) <= 0) {
+      throw new Error('Số tiền thanh toán không hợp lệ');
+    }
+
+    const userResult = await new sql.Request(transaction)
+      .input('userId', sql.VarChar(36), userId)
+      .query(`
+        SELECT wallet_balance
+        FROM users WITH (UPDLOCK, HOLDLOCK)
+        WHERE id = @userId
+      `);
+
+    const user = userResult.recordset[0];
+    if (!user) {
+      throw new Error('Không tìm thấy người dùng');
+    }
+
+    if (Number(user.wallet_balance) < Number(amount)) {
+      const error = new Error('Số dư ví không đủ để thanh toán gói');
+      error.code = 'INSUFFICIENT_WALLET_BALANCE';
+      throw error;
+    }
+
+    const updateResult = await new sql.Request(transaction)
+      .input('userId', sql.VarChar(36), userId)
+      .input('amount', sql.Decimal(18, 2), amount)
+      .query(`
+        UPDATE users
+        SET wallet_balance = wallet_balance - @amount,
+            updated_at = GETDATE()
+        OUTPUT INSERTED.id, INSERTED.wallet_balance
+        WHERE id = @userId;
+      `);
+
+    await new sql.Request(transaction)
+      .input('userId', sql.VarChar(36), userId)
+      .input('amount', sql.Decimal(18, 2), -Number(amount))
+      .input('type', sql.VarChar(20), 'PAYMENT')
+      .input('description', sql.NVarChar(255), description)
+      .query(`
+        INSERT INTO wallet_transactions (user_id, amount, type, description)
+        VALUES (@userId, @amount, @type, @description);
+      `);
+
+    return updateResult.recordset[0];
+  }
+
   async deductBalance(userId, amount, description = 'Thanh toán phí dịch vụ') {
     const pool = await poolPromise;
     const transaction = new sql.Transaction(pool);
 
+    await transaction.begin();
     try {
-      await transaction.begin();
-
-      // 1. Kiểm tra số dư hiện tại
-      const userResult = await new sql.Request(transaction)
-        .input('userId', sql.VarChar(36), userId)
-        .query(`SELECT wallet_balance FROM users WITH (UPDLOCK, HOLDLOCK) WHERE id = @userId`);
-
-      const currentBalance = userResult.recordset[0]?.wallet_balance || 0;
-      if (currentBalance < amount) {
-        throw new Error('INSUFFICIENT_WALLET_BALANCE');
-      }
-
-      const updateResult = await new sql.Request(transaction)
-        .input('userId', sql.VarChar(36), userId)
-        .input('amount', sql.Decimal(18, 2), amount)
-        .query(`
-          UPDATE users 
-          SET wallet_balance = wallet_balance - @amount,
-              updated_at = GETDATE()
-          OUTPUT INSERTED.id, INSERTED.wallet_balance
-          WHERE id = @userId;
-        `);
-
-      await new sql.Request(transaction)
-        .input('userId', sql.VarChar(36), userId)
-        .input('amount', sql.Decimal(18, 2), -amount)
-        .input('type', sql.VarChar(20), 'PAYMENT')
-        .input('description', sql.NVarChar(255), description)
-        .query(`
-          INSERT INTO wallet_transactions (user_id, amount, type, description)
-          VALUES (@userId, @amount, @type, @description);
-        `);
-
+      const result = await this.deductBalanceInTransaction(
+        transaction,
+        userId,
+        amount,
+        description
+      );
       await transaction.commit();
-      return updateResult.recordset[0];
+      return result;
     } catch (error) {
       await transaction.rollback();
       throw error;

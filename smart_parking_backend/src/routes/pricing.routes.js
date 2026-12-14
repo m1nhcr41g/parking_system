@@ -8,6 +8,7 @@ router.use(authenticateToken, authorizeRoles('STAFF', 'ADMIN'));
 
 router.get('/pricing-rules', pricingController.getAllPricingRules);
 router.post('/pricing-rules', pricingController.upsertPricingRule);
+router.delete('/pricing-rules/:id',pricingController.deletePricingRule);
 
 router.get('/subscription-plans', pricingController.getAllSubscriptionPlans);
 router.post('/subscription-plans', pricingController.createSubscriptionPlan);

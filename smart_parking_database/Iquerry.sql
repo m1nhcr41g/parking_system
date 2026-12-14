@@ -179,11 +179,20 @@ CREATE TABLE service_subscriptions (
     start_date DATETIME2 NOT NULL,
     end_date DATETIME2 NOT NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'ACTIVE', 'SUSPENDED', 'CANCELLED', 'EXPIRED')),
+    auto_renew BIT NOT NULL DEFAULT 0,
     created_at DATETIME2 NOT NULL DEFAULT GETDATE(),
     FOREIGN KEY (user_id) REFERENCES users(id),
     FOREIGN KEY (vehicle_id) REFERENCES vehicles(id),
     FOREIGN KEY (plan_id) REFERENCES subscription_plans(id)
 );
+
+IF COL_LENGTH('dbo.service_subscriptions', 'auto_renew') IS NULL
+BEGIN
+    ALTER TABLE dbo.service_subscriptions
+    ADD auto_renew BIT NOT NULL
+        CONSTRAINT DF_service_subscriptions_auto_renew DEFAULT 0;
+END;
+
 IF OBJECT_ID('dbo.parking_sessions', 'U') IS NULL
 CREATE TABLE parking_sessions (
     id VARCHAR(36) PRIMARY KEY DEFAULT NEWID(),

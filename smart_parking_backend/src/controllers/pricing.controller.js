@@ -19,6 +19,18 @@ class PricingController {
     }
   }
 
+  async deletePricingRule(req,res){
+    try {
+      const deleted = await adminService.deletePricingRule(req.params.id);
+      if(!deleted){
+        return res.status(404).json({success: false, message: 'Khong tim thay bieu phi'});
+      }
+      return res.status(200).json({success: true, message: 'Da xoa bieu phi'})
+    } catch (error) {
+      return res.status(500).json({ success: false, message: error.message });
+    }
+  }
+
   async getAllSubscriptionPlans(req, res) {
     try {
       const plans = await adminService.getAllSubscriptionPlans();
@@ -45,6 +57,7 @@ class PricingController {
       return res.status(400).json({ success: false, message: error.message });
     }
   }
+
 }
 
 module.exports = new PricingController();
