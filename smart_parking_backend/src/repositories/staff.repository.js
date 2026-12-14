@@ -1,10 +1,14 @@
 const { sql, poolPromise } = require("../config/database");
 const crypto = require("crypto");
 
-async function getPendingVehicles() {
+async function getPendingVehicles(status = null) {
     const pool = await poolPromise;
+    const request = pool.request();
 
-    const result = await pool.request().query(`
+    const normalizedStatus = status ? String(status).toUpperCase() : null;
+    request.input("statusFilter", sql.VarChar(20), normalizedStatus);
+
+    const result = await request.query(`
         SELECT
             v.id,
             v.plate_number,
@@ -28,14 +32,19 @@ async function getPendingVehicles() {
             AND vo.driver_role = 'OWNER'
         LEFT JOIN dbo.registration_documents rd
             ON rd.vehicle_id = v.id
-        WHERE v.verify_status = 'PENDING'
-          AND v.status = 'ACTIVE'
-        ORDER BY v.created_at ASC;
+        WHERE v.status = 'ACTIVE'
+          AND (
+            (@statusFilter IS NULL AND v.verify_status IN ('PENDING', 'UNDER_REVIEW'))
+            OR (@statusFilter = 'ALL_QUEUE' AND v.verify_status IN ('PENDING', 'UNDER_REVIEW'))
+            OR (@statusFilter IN ('PENDING', 'UNDER_REVIEW') AND v.verify_status = @statusFilter)
+          )
+        ORDER BY
+            CASE WHEN v.verify_status = 'UNDER_REVIEW' THEN 0 ELSE 1 END,
+            v.created_at ASC;
     `);
 
     return result.recordset;
 }
-
 
 async function getVehicleForReview(vehicleId) {
     const pool = await poolPromise;
