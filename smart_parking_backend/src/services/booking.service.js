@@ -1,13 +1,25 @@
 const bookingRepository = require('../repositories/booking.repository');
 
+function validateDateRange(startTime, endTime) {
+    const startDate = new Date(startTime);
+    const endDate = new Date(endTime);
+
+    if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
+        throw new Error('Thời gian đặt chỗ không hợp lệ');
+    }
+    if (startDate >= endDate) {
+        throw new Error('Thời gian kết thúc phải sau thời gian bắt đầu');
+    }
+
+    return { startDate, endDate };
+}
+
 class BookingService{
     async getAvailableSlots(areaId, startTime, endTime){
         if(!areaId||!startTime||!endTime){
             throw new Error('vui long cung cap du id khu vuc, thoi gian bat dau va thoi gian ket thuc');
         }
-        if(new Date(startTime)>=new Date(endTime)){
-            throw new Error('thoi gian ket thuc phai muon hon thoi gian bat dau');
-        }
+        validateDateRange(startTime, endTime);
         return await bookingRepository.findAvailableSlots(areaId,startTime,endTime);
     }
 
@@ -16,7 +28,14 @@ class BookingService{
         if(!vehicleId||!slotId||!startTime||!endTime){
             throw new Error('thieu thong tin dat cho');
         }
-        return await bookingRepository.createBooking({userId,vehicleId,slotId,startTime,endTime});
+        const { startDate, endDate } = validateDateRange(startTime, endTime);
+        return await bookingRepository.createBooking({
+            userId,
+            vehicleId,
+            slotId,
+            startTime: startDate,
+            endTime: endDate,
+        });
     }
 
     async cancelBooking(userId, bookingId){

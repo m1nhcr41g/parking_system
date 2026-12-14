@@ -42,6 +42,13 @@ export const adminApi = {
   createPricingRule: (data) => axiosClient.post('/admin/pricing-rules', data),
   updatePricingRule: (id, data) => axiosClient.post('/admin/pricing-rules', data ),
   deletePricingRule: (id) => axiosClient.delete(`/admin/pricing-rules/${id}`),
+  getSubscriptionPlans: () => axiosClient.get('/admin/subscription-plans'),
+  createSubscriptionPlan: (data) =>
+    axiosClient.post('/admin/subscription-plans', data),
+  updateSubscriptionPlan: (id, data) =>
+    axiosClient.put(`/admin/subscription-plans/${id}`, data),
+  deleteSubscriptionPlan: (id) =>
+    axiosClient.delete(`/admin/subscription-plans/${id}`),
 
   getVehicles: (params = {}) => axiosClient.get('/admin/vehicles', { params }),
   updateVehicleStatus: (id, payload) =>

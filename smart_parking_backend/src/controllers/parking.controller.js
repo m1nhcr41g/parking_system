@@ -58,6 +58,24 @@ class ParkingController {
     }
   }
 
+  async getPricingRule(req, res) {
+    try {
+      const rule = await adminService.getPricingRule(
+        req.params.lotId,
+        String(req.query.vehicleType || '').toUpperCase()
+      );
+      if (!rule) {
+        return res.status(404).json({
+          success: false,
+          message: 'Bãi đỗ chưa cấu hình giá cho loại phương tiện này',
+        });
+      }
+      return res.status(200).json({ success: true, data: rule });
+    } catch (error) {
+      return res.status(400).json({ success: false, message: error.message });
+    }
+  }
+
   async updateParkingArea(req, res) {
     try {
       const updatedArea = await adminService.updateParkingArea(req.params.id, req.body);

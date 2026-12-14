@@ -13,5 +13,6 @@ router.delete('/pricing-rules/:id',pricingController.deletePricingRule);
 router.get('/subscription-plans', pricingController.getAllSubscriptionPlans);
 router.post('/subscription-plans', pricingController.createSubscriptionPlan);
 router.put('/subscription-plans/:id', pricingController.updateSubscriptionPlan);
+router.delete('/subscription-plans/:id', pricingController.deleteSubscriptionPlan);
 
 module.exports = router;

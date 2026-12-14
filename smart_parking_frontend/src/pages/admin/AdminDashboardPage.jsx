@@ -62,6 +62,7 @@ export default function AdminDashboardPage() {
     total_entries_today: 0,
     occupied_slots: 0,
     available_slots: 0,
+    reserved_slots: 0,
     total_customers: 0,
   });
 
@@ -86,6 +87,7 @@ export default function AdminDashboardPage() {
           total_entries_today: Number(raw.total_entries_today || 0),
           occupied_slots: Number(raw.occupied_slots || 0),
           available_slots: Number(raw.available_slots || 0),
+          reserved_slots: Number(raw.reserved_slots || 0),
           total_customers: Number(raw.total_customers || 0),
         });
       } else {
@@ -130,14 +132,31 @@ export default function AdminDashboardPage() {
   useEffect(() => {
     if (selectedLotId) {
       fetchSlotsByLot(selectedLotId);
+      const intervalId = window.setInterval(
+        () => {
+          fetchSlotsByLot(selectedLotId);
+          fetchDashboardData();
+        },
+        30000
+      );
+      return () => window.clearInterval(intervalId);
     }
   }, [selectedLotId]);
 
   const occupancyRate = useMemo(() => {
-    const total = metrics.occupied_slots + metrics.available_slots;
+    const total =
+      metrics.occupied_slots +
+      metrics.available_slots +
+      metrics.reserved_slots;
     if (total === 0) return 0;
-    return Math.round((metrics.occupied_slots / total) * 100);
-  }, [metrics.occupied_slots, metrics.available_slots]);
+    return Math.round(
+      ((metrics.occupied_slots + metrics.reserved_slots) / total) * 100
+    );
+  }, [
+    metrics.occupied_slots,
+    metrics.available_slots,
+    metrics.reserved_slots,
+  ]);
 
   const handleToggleMaintenance = async (slot) => {
     const id = slot.id || slot.slot_id;
@@ -282,11 +301,15 @@ export default function AdminDashboardPage() {
               {loadingMetrics ? '—' : `${occupancyRate}%`}
             </p>
             <span className="text-[11px] font-mono text-slate-500">
-              ({metrics.occupied_slots}/{metrics.occupied_slots + metrics.available_slots})
+              ({metrics.occupied_slots + metrics.reserved_slots}/
+              {metrics.occupied_slots +
+                metrics.available_slots +
+                metrics.reserved_slots}
+              )
             </span>
           </div>
           <p className="text-[11px] text-emerald-600 font-medium mt-1">
-            Còn trống {metrics.available_slots} vị trí
+            Trống {metrics.available_slots} · Đã đặt {metrics.reserved_slots}
           </p>
         </div>
 

@@ -153,6 +153,11 @@ export default function ParkingManagementPage() {
     if (selectedLotId) {
       setSelectedAreaId('ALL');
       fetchLotDetails(selectedLotId);
+      const intervalId = window.setInterval(
+        () => fetchLotDetails(selectedLotId),
+        30000
+      );
+      return () => window.clearInterval(intervalId);
     }
   }, [selectedLotId]);
 
@@ -168,10 +173,11 @@ export default function ParkingManagementPage() {
         acc.total += 1;
         if (st === 'AVAILABLE') acc.available += 1;
         else if (st === 'OCCUPIED') acc.occupied += 1;
+        else if (st === 'RESERVED') acc.reserved += 1;
         else if (st === 'MAINTENANCE') acc.maintenance += 1;
         return acc;
       },
-      { total: 0, available: 0, occupied: 0, maintenance: 0 }
+      { total: 0, available: 0, occupied: 0, reserved: 0, maintenance: 0 }
     );
   }, [filteredSlots]);
 
@@ -402,8 +408,8 @@ export default function ParkingManagementPage() {
 
   const handleToggleSlotMaintenance = async (slot) => {
     const current = (slot.status || 'AVAILABLE').toUpperCase();
-    if (current === 'OCCUPIED') {
-      toast.error('Ô đỗ đang có xe, không thể chuyển sang bảo trì');
+    if (current === 'OCCUPIED' || current === 'RESERVED') {
+      toast.error('Ô đỗ đang có xe hoặc đã được đặt trước, không thể chuyển sang bảo trì');
       return;
     }
     const nextStatus = current === 'MAINTENANCE' ? 'AVAILABLE' : 'MAINTENANCE';
@@ -421,8 +427,9 @@ export default function ParkingManagementPage() {
   };
 
   const handleDeleteSlot = async (slot) => {
-    if ((slot.status || '').toUpperCase() === 'OCCUPIED') {
-      toast.error('Không thể xóa ô đỗ đang có xe');
+    const status = (slot.status || '').toUpperCase();
+    if (status === 'OCCUPIED' || status === 'RESERVED') {
+      toast.error('Không thể xóa ô đang có xe hoặc đã được đặt trước');
       return;
     }
     if (!window.confirm(`Xóa ô đỗ "${slot.code}"?`)) return;
@@ -696,6 +703,10 @@ export default function ParkingManagementPage() {
                       <span className="inline-flex items-center gap-1.5">
                         <span className="w-2 h-2 rounded-full bg-rose-500" />
                         Có xe: <b>{slotStats.occupied}</b>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-amber-500" />
+                        Đã đặt: <b>{slotStats.reserved}</b>
                       </span>
                       <span className="inline-flex items-center gap-1.5">
                         <span className="w-2 h-2 rounded-full bg-slate-500" />

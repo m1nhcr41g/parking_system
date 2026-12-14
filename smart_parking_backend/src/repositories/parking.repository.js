@@ -117,7 +117,19 @@ class ParkingRepository {
     const request = pool.request();
     let query = `
       SELECT 
-        s.*,
+        s.id,
+        s.parking_area_id,
+        s.code,
+        CASE
+          WHEN s.status = 'AVAILABLE' AND EXISTS (
+            SELECT 1
+            FROM bookings b
+            WHERE b.slot_id = s.id
+              AND b.status IN ('PENDING', 'CONFIRMED')
+              AND b.end_time > GETDATE()
+          ) THEN 'RESERVED'
+          ELSE s.status
+        END AS status,
         a.name AS area_name,
         a.vehicle_type,
         a.parking_lot_id

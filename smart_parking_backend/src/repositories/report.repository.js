@@ -188,7 +188,30 @@ class ReportRepository {
                 (SELECT ISNULL(SUM(amount), 0) FROM payments WHERE status = 'PAID' AND CAST(created_at AS DATE) = CAST(GETDATE() AS DATE)) AS today_revenue,
                 (SELECT COUNT(*) FROM parking_sessions WHERE CAST(entry_time AS DATE) = CAST(GETDATE() AS DATE)) AS total_entries_today,
                 (SELECT COUNT(*) FROM parking_slots WHERE status = 'OCCUPIED') AS occupied_slots,
-                (SELECT COUNT(*) FROM parking_slots WHERE status = 'AVAILABLE') AS available_slots,
+                (
+                    SELECT COUNT(*)
+                    FROM parking_slots ps
+                    WHERE ps.status = 'AVAILABLE'
+                      AND NOT EXISTS (
+                          SELECT 1
+                          FROM bookings b
+                          WHERE b.slot_id = ps.id
+                            AND b.status IN ('PENDING', 'CONFIRMED')
+                            AND b.end_time > GETDATE()
+                      )
+                ) AS available_slots,
+                (
+                    SELECT COUNT(*)
+                    FROM parking_slots ps
+                    WHERE ps.status = 'AVAILABLE'
+                      AND EXISTS (
+                          SELECT 1
+                          FROM bookings b
+                          WHERE b.slot_id = ps.id
+                            AND b.status IN ('PENDING', 'CONFIRMED')
+                            AND b.end_time > GETDATE()
+                      )
+                ) AS reserved_slots,
                 (SELECT COUNT(*) FROM users WHERE role = 'CUSTOMER') AS total_customers;
         `;
         const result = await pool.request().query(query);

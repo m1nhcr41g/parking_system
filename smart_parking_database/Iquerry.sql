@@ -153,12 +153,16 @@ CREATE TABLE bookings (
     slot_id VARCHAR(36) NOT NULL,
     start_time DATETIME2 NOT NULL,
     end_time DATETIME2 NOT NULL,
+    estimated_fee DECIMAL(10,2) NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN', 'COMPLETED', 'CANCELLED', 'EXPIRED', 'NO_SHOW')),
     created_at DATETIME2 NOT NULL DEFAULT GETDATE(),
     FOREIGN KEY (user_id) REFERENCES users(id),
     FOREIGN KEY (vehicle_id) REFERENCES vehicles(id),
     FOREIGN KEY (slot_id) REFERENCES parking_slots(id)
 );
+
+IF COL_LENGTH('dbo.bookings', 'estimated_fee') IS NULL
+    ALTER TABLE dbo.bookings ADD estimated_fee DECIMAL(10,2) NULL;
 
 IF OBJECT_ID('dbo.subscription_plans', 'U') IS NULL
 CREATE TABLE subscription_plans (

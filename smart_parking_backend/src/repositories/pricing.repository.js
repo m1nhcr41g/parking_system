@@ -15,6 +15,23 @@ class PricingRepository {
     return result.recordset;
   }
 
+  async getPricingRule(parkingLotId, vehicleType) {
+    const pool = await poolPromise;
+    const result = await pool.request()
+      .input('parkingLotId', sql.VarChar(36), parkingLotId)
+      .input('vehicleType', sql.VarChar(20), vehicleType)
+      .query(`
+        SELECT TOP 1
+          first_hour_fee,
+          next_hour_fee,
+          max_daily_fee
+        FROM pricing_rules
+        WHERE parking_lot_id = @parkingLotId
+          AND vehicle_type = @vehicleType
+      `);
+    return result.recordset[0] || null;
+  }
+
   async upsertPricingRule({ parkingLotId, vehicleType, firstHourFee, nextHourFee, maxDailyFee }) {
     const pool = await poolPromise;
     const query = `
@@ -67,12 +84,14 @@ class PricingRepository {
     return result.recordset[0];
   }
 
-  async updateSubscriptionPlan(id, { name, price, status }) {
+  async updateSubscriptionPlan(id, { name, duration, price, vehicleType, status }) {
     const pool = await poolPromise;
     const query = `
       UPDATE subscription_plans
       SET name = ISNULL(@name, name),
+          duration = ISNULL(@duration, duration),
           price = ISNULL(@price, price),
+          vehicle_type = ISNULL(@vehicleType, vehicle_type),
           status = ISNULL(@status, status)
       OUTPUT INSERTED.*
       WHERE id = @id;
@@ -80,10 +99,56 @@ class PricingRepository {
     const result = await pool.request()
       .input('id', sql.VarChar(36), id)
       .input('name', sql.NVarChar(100), name || null)
+      .input('duration', sql.VarChar(20), duration || null)
       .input('price', sql.Decimal(10, 2), price ?? null)
+      .input('vehicleType', sql.VarChar(20), vehicleType || null)
       .input('status', sql.VarChar(20), status || null)
       .query(query);
     return result.recordset[0];
+  }
+
+  async deleteSubscriptionPlan(id) {
+    const pool = await poolPromise;
+    const transaction = new sql.Transaction(pool);
+    await transaction.begin();
+
+    try {
+      const planResult = await new sql.Request(transaction)
+        .input('id', sql.VarChar(36), id)
+        .query(`
+          SELECT id
+          FROM subscription_plans WITH (UPDLOCK, HOLDLOCK)
+          WHERE id = @id;
+        `);
+
+      if (!planResult.recordset[0]) {
+        await transaction.commit();
+        return { found: false, inUse: false };
+      }
+
+      const subscriptionResult = await new sql.Request(transaction)
+        .input('id', sql.VarChar(36), id)
+        .query(`
+          SELECT TOP 1 id
+          FROM service_subscriptions WITH (HOLDLOCK)
+          WHERE plan_id = @id;
+        `);
+
+      if (subscriptionResult.recordset[0]) {
+        await transaction.commit();
+        return { found: true, inUse: true };
+      }
+
+      await new sql.Request(transaction)
+        .input('id', sql.VarChar(36), id)
+        .query('DELETE FROM subscription_plans WHERE id = @id;');
+
+      await transaction.commit();
+      return { found: true, inUse: false };
+    } catch (error) {
+      await transaction.rollback();
+      throw error;
+    }
   }
 
   async deletePricingRule(id){

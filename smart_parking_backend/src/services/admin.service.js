@@ -2,6 +2,9 @@ const parkingRepository = require('../repositories/parking.repository');
 const pricingRepository = require('../repositories/pricing.repository');
 const reportRepository = require('../repositories/report.repository');
 
+const VEHICLE_TYPES = ['CAR', 'MOTORBIKE', 'BICYCLE'];
+const SUBSCRIPTION_DURATIONS = ['WEEKLY', 'MONTHLY', 'HALF_YEAR', 'YEARLY'];
+
 class AdminService {
   // --- BÃI ĐỖ ---
   async createParkingLot(data) {
@@ -124,7 +127,30 @@ class AdminService {
     return await pricingRepository.getAllPricingRules();
   }
 
+  async getPricingRule(parkingLotId, vehicleType) {
+    const vehicleTypes = ['CAR', 'MOTORBIKE', 'BICYCLE'];
+    if (!parkingLotId || !vehicleTypes.includes(vehicleType)) {
+      throw new Error('Thiếu thông tin bãi đỗ hoặc loại phương tiện hợp lệ');
+    }
+    return await pricingRepository.getPricingRule(parkingLotId, vehicleType);
+  }
+
   async upsertPricingRule(data) {
+    const firstHourFee = Number(data.firstHourFee);
+    const nextHourFee = Number(data.nextHourFee);
+    const maxDailyFee = Number(data.maxDailyFee);
+    if (
+      !data.parkingLotId ||
+      !VEHICLE_TYPES.includes(data.vehicleType) ||
+      !Number.isFinite(firstHourFee) ||
+      !Number.isFinite(nextHourFee) ||
+      !Number.isFinite(maxDailyFee) ||
+      firstHourFee < 0 ||
+      nextHourFee < 0 ||
+      maxDailyFee < 0
+    ) {
+      throw new Error('Vui lòng nhập bãi, loại xe và biểu phí hợp lệ');
+    }
     return await pricingRepository.upsertPricingRule(data);
   }
 
@@ -133,11 +159,56 @@ class AdminService {
   }
   
   async createSubscriptionPlan(data) {
+    if (
+      typeof data.name !== 'string' ||
+      !data.name.trim() ||
+      !SUBSCRIPTION_DURATIONS.includes(data.duration) ||
+      !VEHICLE_TYPES.includes(data.vehicleType) ||
+      data.price === '' ||
+      data.price === null ||
+      !Number.isFinite(Number(data.price)) ||
+      Number(data.price) < 0
+    ) {
+      throw new Error('Vui lòng nhập thông tin gói thuê bao hợp lệ');
+    }
     return await pricingRepository.createSubscriptionPlan(data);
   }
 
   async updateSubscriptionPlan(id, data) {
-    return await pricingRepository.updateSubscriptionPlan(id, data);
+    if (
+      ('name' in data &&
+        (typeof data.name !== 'string' || !data.name.trim())) ||
+      ('duration' in data && !SUBSCRIPTION_DURATIONS.includes(data.duration)) ||
+      ('vehicleType' in data && !VEHICLE_TYPES.includes(data.vehicleType)) ||
+      ('price' in data &&
+        (data.price === '' ||
+          data.price === null ||
+          !Number.isFinite(Number(data.price)) ||
+          Number(data.price) < 0)) ||
+      ('status' in data && !['ACTIVE', 'INACTIVE'].includes(data.status))
+    ) {
+      throw new Error('Thông tin cập nhật gói thuê bao không hợp lệ');
+    }
+    const updated = await pricingRepository.updateSubscriptionPlan(id, data);
+    if (!updated) throw new Error('Không tìm thấy gói thuê bao');
+    return updated;
+  }
+
+  async deleteSubscriptionPlan(id) {
+    const result = await pricingRepository.deleteSubscriptionPlan(id);
+    if (!result.found) {
+      const error = new Error('Không tìm thấy gói thuê bao');
+      error.statusCode = 404;
+      throw error;
+    }
+    if (result.inUse) {
+      const error = new Error(
+        'Gói đã có lịch sử đăng ký nên không thể xóa; hãy chuyển sang trạng thái ngừng bán'
+      );
+      error.statusCode = 409;
+      throw error;
+    }
+    return true;
   }
 
   async getAllPayments(filters) {

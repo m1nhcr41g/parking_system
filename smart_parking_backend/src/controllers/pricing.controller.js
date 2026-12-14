@@ -58,6 +58,21 @@ class PricingController {
     }
   }
 
+  async deleteSubscriptionPlan(req, res) {
+    try {
+      await adminService.deleteSubscriptionPlan(req.params.id);
+      return res.status(200).json({
+        success: true,
+        message: 'Xóa gói thuê bao thành công',
+      });
+    } catch (error) {
+      return res.status(error.statusCode || 500).json({
+        success: false,
+        message: error.message,
+      });
+    }
+  }
+
 }
 
 module.exports = new PricingController();

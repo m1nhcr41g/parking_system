@@ -34,7 +34,7 @@ class SubscriptionRepository{
             const planResult = await new sql.Request(transaction)
                 .input('planId', sql.VarChar(36), planId)
                 .query(`
-                    SELECT price
+                    SELECT price, vehicle_type
                     FROM subscription_plans WITH (UPDLOCK, HOLDLOCK)
                     WHERE id = @planId AND status = 'ACTIVE';
                 `);
@@ -47,13 +47,24 @@ class SubscriptionRepository{
                 .input('userId', sql.VarChar(36), userId)
                 .input('vehicleId', sql.VarChar(36), vehicleId)
                 .query(`
-                    SELECT TOP 1 v.id
+                    SELECT TOP 1
+                        v.id,
+                        v.type,
+                        v.status,
+                        v.verify_status
                     FROM vehicles v
                     INNER JOIN vehicle_owners vo ON vo.vehicle_id = v.id
                     WHERE vo.user_id = @userId AND v.id = @vehicleId;
                 `);
-            if (!vehicleResult.recordset[0]) {
+            const vehicle = vehicleResult.recordset[0];
+            if (!vehicle) {
                 throw new Error('Phương tiện không thuộc tài khoản của bạn');
+            }
+            if (vehicle.status !== 'ACTIVE' || vehicle.verify_status !== 'VERIFIED') {
+                throw new Error('Phương tiện chưa được xác minh hoặc không hoạt động');
+            }
+            if (vehicle.type !== plan.vehicle_type) {
+                throw new Error('Gói thuê bao không áp dụng cho loại phương tiện đã chọn');
             }
 
             await walletRepository.deductBalanceInTransaction(

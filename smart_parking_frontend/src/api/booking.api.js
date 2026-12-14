@@ -4,6 +4,10 @@ export const bookingApi = {
   getAvailableLots: () => axiosClient.get('/customer/parking/lots'),
   getAreasByLot: (lotId) =>
     axiosClient.get(`/customer/parking/lots/${lotId}/areas`),
+  getPricingRule: (lotId, vehicleType) =>
+    axiosClient.get(`/customer/parking/lots/${lotId}/pricing`, {
+      params: { vehicleType },
+    }),
   getAvailableSlots: (params) =>
     axiosClient.get('/customer/bookings/available-slots', { params }),
 
