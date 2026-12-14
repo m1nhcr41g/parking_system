@@ -1,4 +1,3 @@
-
 import { useEffect, useMemo, useState } from 'react';
 import {
   Car,
@@ -15,6 +14,7 @@ import {
   ChevronRight,
   FileText,
   User,
+  ExternalLink,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { adminApi } from '../../api/admin.api';
@@ -71,6 +71,17 @@ const STATUS_CONFIG = {
     className: 'bg-rose-50 text-rose-700 border-rose-200',
   },
 };
+
+const API_ORIGIN =
+  import.meta.env.VITE_API_URL?.replace(/\/api\/v\d+\/?$/, '') ||
+  'http://localhost:5000';
+
+function resolveFileUrl(fileUrl) {
+  if (!fileUrl) return '';
+  if (/^https?:\/\//i.test(fileUrl)) return fileUrl;
+  const normalized = fileUrl.startsWith('/') ? fileUrl : `/${fileUrl}`;
+  return `${API_ORIGIN}${normalized}`;
+}
 
 const formatDate = (value) => {
   if (!value) return '—';
@@ -252,6 +263,9 @@ export default function AdminVehiclesPage() {
       label: status || '—',
       className: 'bg-slate-100 text-slate-600 border-slate-200',
     };
+
+  const resolvedDocUrl = resolveFileUrl(selectedVehicle?.file_url);
+  const isPdfDoc = /\.pdf(\?|$)/i.test(selectedVehicle?.file_url || '');
 
   return (
     <div className="space-y-6">
@@ -535,53 +549,79 @@ export default function AdminVehiclesPage() {
               </button>
             </div>
 
-            <div className="p-6 grid grid-cols-1 sm:grid-cols-2 gap-5 text-xs">
-              <div className="space-y-3">
-                <h4 className="font-bold text-slate-800 flex items-center gap-2">
-                  <Car className="w-4 h-4" /> Thông tin xe
-                </h4>
+            <div className="p-6 space-y-5 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                <div className="space-y-3">
+                  <h4 className="font-bold text-slate-800 flex items-center gap-2">
+                    <Car className="w-4 h-4" /> Thông tin xe
+                  </h4>
 
-                <Detail label="Biển số" value={selectedVehicle.plate_number} />
-                <Detail label="Loại xe" value={vehicleType(selectedVehicle.type).label} />
-                <Detail label="Hãng xe" value={selectedVehicle.brand} />
-                <Detail label="Mẫu xe" value={selectedVehicle.model} />
-                <Detail label="Màu sắc" value={selectedVehicle.color} />
-                <Detail label="Năm sản xuất" value={selectedVehicle.manufacture_year} />
-                <Detail label="Số khung" value={selectedVehicle.chassis_number} />
-                <Detail label="Số máy" value={selectedVehicle.engine_number} />
+                  <Detail label="Biển số" value={selectedVehicle.plate_number} />
+                  <Detail label="Loại xe" value={vehicleType(selectedVehicle.type).label} />
+                  <Detail label="Hãng xe" value={selectedVehicle.brand} />
+                  <Detail label="Mẫu xe" value={selectedVehicle.model} />
+                  <Detail label="Màu sắc" value={selectedVehicle.color} />
+                  <Detail label="Năm sản xuất" value={selectedVehicle.manufacture_year} />
+                  <Detail label="Số khung" value={selectedVehicle.chassis_number} />
+                  <Detail label="Số máy" value={selectedVehicle.engine_number} />
+                </div>
+
+                <div className="space-y-3">
+                  <h4 className="font-bold text-slate-800 flex items-center gap-2">
+                    <User className="w-4 h-4" /> Chủ sở hữu
+                  </h4>
+
+                  <Detail label="Họ tên" value={selectedVehicle.account_owner_name} />
+                  <Detail label="Email" value={selectedVehicle.owner_email} />
+                  <Detail label="Số điện thoại" value={selectedVehicle.owner_phone} />
+
+                  <h4 className="font-bold text-slate-800 flex items-center gap-2 pt-3">
+                    <FileText className="w-4 h-4" /> Giấy đăng ký
+                  </h4>
+
+                  <Detail label="Loại giấy tờ" value={selectedVehicle.document_type} />
+                  <Detail label="Số giấy tờ" value={selectedVehicle.document_number} />
+                  <Detail label="Chủ xe trên giấy" value={selectedVehicle.document_owner_name} />
+                  <Detail label="Ngày đăng ký" value={formatDate(selectedVehicle.registration_date)} />
+                  <Detail label="Cơ quan cấp" value={selectedVehicle.issuing_authority} />
+                </div>
               </div>
 
-              <div className="space-y-3">
-                <h4 className="font-bold text-slate-800 flex items-center gap-2">
-                  <User className="w-4 h-4" /> Chủ sở hữu
-                </h4>
+              {resolvedDocUrl ? (
+                <div className="space-y-2.5 p-3.5 rounded-xl border border-blue-200 bg-blue-50/60">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-sm text-blue-900 font-medium">
+                      <FileText className="w-4 h-4 text-[#2563EB] shrink-0" />
+                      <span>Giấy tờ đăng ký xe</span>
+                    </div>
+                    <a
+                      href={resolvedDocUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#2563EB] hover:underline shrink-0"
+                    >
+                      <span></span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  </div>
 
-                <Detail label="Họ tên" value={selectedVehicle.account_owner_name} />
-                <Detail label="Email" value={selectedVehicle.owner_email} />
-                <Detail label="Số điện thoại" value={selectedVehicle.owner_phone} />
-
-                <h4 className="font-bold text-slate-800 flex items-center gap-2 pt-3">
-                  <FileText className="w-4 h-4" /> Giấy đăng ký
-                </h4>
-
-                <Detail label="Loại giấy tờ" value={selectedVehicle.document_type} />
-                <Detail label="Số giấy tờ" value={selectedVehicle.document_number} />
-                <Detail label="Chủ xe trên giấy" value={selectedVehicle.document_owner_name} />
-                <Detail label="Ngày đăng ký" value={formatDate(selectedVehicle.registration_date)} />
-                <Detail label="Cơ quan cấp" value={selectedVehicle.issuing_authority} />
-
-                {selectedVehicle.file_url && (
-                  <a
-                    href={selectedVehicle.file_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-2 text-blue-600 hover:underline mt-2"
-                  >
-                    <FileText className="w-4 h-4" />
-                    Xem giấy đăng ký
-                  </a>
-                )}
-              </div>
+                  {isPdfDoc ? (
+                    <p className="text-xs text-slate-600">
+                      Tệp định dạng PDF — bấm &ldquo;Mở tài liệu&rdquo; để xem toàn màn hình.
+                    </p>
+                  ) : (
+                    <img
+                      src={resolvedDocUrl}
+                      alt={`Giấy đăng ký xe ${selectedVehicle.plate_number || ''}`}
+                      className="max-h-72 w-full object-contain rounded-lg bg-white border border-slate-200"
+                    />
+                  )}
+                </div>
+              ) : (
+                <div className="p-3 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-500">
+                  Chưa có tệp giấy tờ đăng ký đính kèm cho phương tiện này.
+                </div>
+              )}
             </div>
           </div>
         </div>
