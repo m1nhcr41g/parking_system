@@ -1,7 +1,22 @@
 const staffRepository = require("../repositories/staff.repository");
 
-async function getPendingVehicles() {
-    return await staffRepository.getPendingVehicles();
+const ALLOWED_QUEUE_STATUSES = ["PENDING", "UNDER_REVIEW", "ALL_QUEUE"];
+
+async function getPendingVehicles(status = null) {
+    if (status !== undefined && status !== null && status !== "") {
+        const normalized = String(status).toUpperCase();
+        if (!ALLOWED_QUEUE_STATUSES.includes(normalized)) {
+            const error = new Error(
+                "Trạng thái lọc chỉ nhận PENDING, UNDER_REVIEW hoặc ALL_QUEUE"
+            );
+            error.statusCode = 400;
+            error.code = "INVALID_VERIFICATION_STATUS_FILTER";
+            throw error;
+        }
+        return await staffRepository.getPendingVehicles(normalized);
+    }
+
+    return await staffRepository.getPendingVehicles(null);
 }
 
 async function getVehicleForReview(vehicleId) {

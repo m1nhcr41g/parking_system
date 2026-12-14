@@ -2,7 +2,7 @@ const staffService = require("../services/staff.service");
 
 async function getPendingVehicles(req, res) {
     try {
-        const vehicles = await staffService.getPendingVehicles();
+        const vehicles = await staffService.getPendingVehicles(req.query.status);
 
         return res.status(200).json({
             success: true,
@@ -13,6 +13,16 @@ async function getPendingVehicles(req, res) {
             }
         });
     } catch (error) {
+        if (error.statusCode) {
+            return res.status(error.statusCode).json({
+                success: false,
+                error: {
+                    code: error.code,
+                    message: error.message
+                }
+            });
+        }
+
         console.error("getPendingVehicles error:", error);
 
         return res.status(500).json({

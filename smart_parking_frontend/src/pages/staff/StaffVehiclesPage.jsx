@@ -13,6 +13,7 @@ import {
   ExternalLink,
   X,
   Clock,
+  ScanSearch,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { staffApi } from '../../api/staff.api';
@@ -20,6 +21,12 @@ import { staffApi } from '../../api/staff.api';
 const API_ORIGIN =
   import.meta.env.VITE_API_URL?.replace(/\/api\/v\d+\/?$/, '') ||
   'http://localhost:5000';
+
+const TYPE_LABEL = {
+  MOTORBIKE: 'Xe máy',
+  CAR: 'Ô tô',
+  BICYCLE: 'Xe đạp',
+};
 
 function resolveFileUrl(fileUrl) {
   if (!fileUrl) return '';
@@ -54,9 +61,20 @@ function formatDateTime(value) {
   });
 }
 
+function formatVehicleTitle(item) {
+  if (!item) return 'Phương tiện';
+  if (item.plate_number) return item.plate_number;
+  const modelText = [item.brand, item.model].filter(Boolean).join(' ');
+  return item.type === 'BICYCLE'
+    ? modelText
+      ? `Xe đạp • ${modelText}`
+      : 'Xe đạp'
+    : modelText || 'Chưa có biển số';
+}
+
 export default function StaffVehiclesPage() {
   const [activeTab, setActiveTab] = useState('PENDING'); // 'PENDING' | 'HISTORY'
-  const [pendingList, setPendingList] = useState([]);
+  const [queueList, setQueueList] = useState([]);
   const [historyLogs, setHistoryLogs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -71,10 +89,10 @@ export default function StaffVehiclesPage() {
   const [reason, setReason] = useState('');
   const [submittingDecision, setSubmittingDecision] = useState(false);
 
-  const loadPending = async () => {
+  const loadQueue = async () => {
     const res = await staffApi.getPendingVehicles();
     const rows = res.data?.data || res.data || [];
-    setPendingList(Array.isArray(rows) ? rows : []);
+    setQueueList(Array.isArray(rows) ? rows : []);
   };
 
   const loadHistory = async () => {
@@ -86,7 +104,7 @@ export default function StaffVehiclesPage() {
   const fetchAll = async () => {
     setLoading(true);
     try {
-      await Promise.all([loadPending(), loadHistory()]);
+      await Promise.all([loadQueue(), loadHistory()]);
     } catch (err) {
       toast.error(
         err.response?.data?.error?.message ||
@@ -128,7 +146,7 @@ export default function StaffVehiclesPage() {
       setVehicleLogs(Array.isArray(logsData) ? logsData : []);
 
       if (autoStartReview) {
-        await loadPending();
+        await loadQueue();
       }
     } catch (err) {
       toast.error(
@@ -144,21 +162,7 @@ export default function StaffVehiclesPage() {
   };
 
   const handleQuickStartReview = async (vehicleId) => {
-    setReviewingId(vehicleId);
-    try {
-      await staffApi.startVehicleReview(vehicleId);
-      toast.success('Đã tiếp nhận hồ sơ vào diện kiểm duyệt (UNDER_REVIEW)');
-      await openReviewModal(vehicleId, false);
-      await loadPending();
-    } catch (err) {
-      toast.error(
-        err.response?.data?.error?.message ||
-          err.response?.data?.message ||
-          'Không thể bắt đầu xem xét xe'
-      );
-    } finally {
-      setReviewingId(null);
-    }
+    await openReviewModal(vehicleId, true);
   };
 
   const handleSubmitDecision = async (e) => {
@@ -196,15 +200,23 @@ export default function StaffVehiclesPage() {
 
   const q = search.trim().toLowerCase();
 
-  const filteredPending = pendingList.filter((item) => {
+  const filteredQueue = queueList.filter((item) => {
     if (!q) return true;
     return (
       (item.plate_number || '').toLowerCase().includes(q) ||
       (item.owner_name || '').toLowerCase().includes(q) ||
       (item.brand || '').toLowerCase().includes(q) ||
+      (item.model || '').toLowerCase().includes(q) ||
       (item.document_number || '').toLowerCase().includes(q)
     );
   });
+
+  const underReviewItems = filteredQueue.filter(
+    (item) => item.verify_status === 'UNDER_REVIEW'
+  );
+  const pendingItems = filteredQueue.filter(
+    (item) => item.verify_status !== 'UNDER_REVIEW'
+  );
 
   const filteredHistory = historyLogs.filter((log) => {
     if (!q) return true;
@@ -216,9 +228,131 @@ export default function StaffVehiclesPage() {
     );
   });
 
+  const isSelectedBicycle = selectedVehicle?.type === 'BICYCLE';
   const docFileUrl = getDocumentFileUrl(selectedVehicle);
   const resolvedDocUrl = resolveFileUrl(docFileUrl);
   const isPdfDoc = /\.pdf(\?|$)/i.test(docFileUrl);
+  const hasDocInfo = Boolean(
+    docFileUrl ||
+      selectedVehicle?.document_number ||
+      selectedVehicle?.owner_name ||
+      selectedVehicle?.issuing_authority
+  );
+
+  const renderQueueTable = (items, mode) => {
+    const isReviewMode = mode === 'UNDER_REVIEW';
+
+    return (
+      <div
+        className={`bg-white border rounded-xl overflow-hidden ${
+          isReviewMode ? 'border-blue-200' : 'border-slate-200'
+        }`}
+      >
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-sm">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 text-xs uppercase tracking-wider">
+                <th className="py-3 px-4 font-semibold">Phương tiện</th>
+                <th className="py-3 px-4 font-semibold">Thông tin</th>
+                <th className="py-3 px-4 font-semibold">Giấy tờ</th>
+                <th className="py-3 px-4 font-semibold">Ngày gửi</th>
+                <th className="py-3 px-4 font-semibold text-right">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {items.map((item) => {
+                const rowIsBicycle = item.type === 'BICYCLE';
+                return (
+                  <tr key={item.id} className="hover:bg-slate-50/80 transition-colors">
+                    <td className="py-3.5 px-4">
+                      <div className="font-semibold text-slate-900">
+                        {formatVehicleTitle(item)}
+                      </div>
+                      <div className="text-xs text-slate-500 mt-0.5">
+                        {TYPE_LABEL[item.type] || item.type}
+                      </div>
+                    </td>
+
+                    <td className="py-3.5 px-4">
+                      <div className="text-slate-800 font-medium">
+                        {[item.brand, item.model].filter(Boolean).join(' ') || '—'}
+                      </div>
+                      <div className="text-xs text-slate-500 mt-0.5">
+                        {item.color || 'Không rõ màu'}
+                        {item.manufacture_year ? ` • ${item.manufacture_year}` : ''}
+                      </div>
+                    </td>
+
+                    <td className="py-3.5 px-4">
+                      {rowIsBicycle && !item.document_number && !item.owner_name ? (
+                        <span className="text-xs text-slate-400">
+                          Không cần giấy tờ
+                        </span>
+                      ) : (
+                        <div>
+                          <div className="text-slate-800 text-xs font-medium">
+                            {item.document_type || 'Giấy tờ'} •{' '}
+                            <span className="font-mono">
+                              {item.document_number || '—'}
+                            </span>
+                          </div>
+                          <div className="text-xs text-slate-500 mt-0.5">
+                            Chủ xe: {item.owner_name || '—'}
+                          </div>
+                        </div>
+                      )}
+                    </td>
+
+                    <td className="py-3.5 px-4 text-xs text-slate-600 whitespace-nowrap">
+                      {formatDateTime(item.created_at)}
+                    </td>
+
+                    <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openReviewModal(item.id, false)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-medium hover:bg-slate-50 cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Chi tiết</span>
+                        </button>
+
+                        {isReviewMode ? (
+                          <button
+                            type="button"
+                            onClick={() => openReviewModal(item.id, false)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 cursor-pointer"
+                          >
+                            <ScanSearch className="w-3.5 h-3.5" />
+                            <span>Tiếp tục duyệt</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={reviewingId === item.id}
+                            onClick={() => handleQuickStartReview(item.id)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#2563EB] text-white text-xs font-semibold hover:bg-[#1D4ED8] disabled:opacity-50 cursor-pointer"
+                          >
+                            <Play className="w-3.5 h-3.5" />
+                            <span>
+                              {reviewingId === item.id
+                                ? 'Đang mở...'
+                                : 'Tiếp nhận'}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-5">
@@ -235,7 +369,7 @@ export default function StaffVehiclesPage() {
             }`}
           >
             <FileCheck2 className="w-4 h-4" />
-            <span>Hồ sơ chờ duyệt ({pendingList.length})</span>
+            <span>Hàng đợi duyệt ({queueList.length})</span>
           </button>
 
           <button
@@ -248,16 +382,16 @@ export default function StaffVehiclesPage() {
             }`}
           >
             <History className="w-4 h-4" />
-            <span>Lịch sử xác minh ({historyLogs.length})</span>
+            <span>Lịch sử ({historyLogs.length})</span>
           </button>
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
-          <div className="flex items-center gap-2 bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 min-w-[240px]">
+          <div className="flex items-center gap-2 bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 min-w-[230px]">
             <Search className="w-4 h-4 text-slate-400 shrink-0" />
             <input
               type="text"
-              placeholder="Tìm biển số, chủ xe, số giấy tờ..."
+              placeholder="Tìm biển số, chủ xe, hãng..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="bg-transparent border-none outline-none text-sm text-slate-900 w-full"
@@ -281,90 +415,47 @@ export default function StaffVehiclesPage() {
           Đang tải danh sách hồ sơ phương tiện...
         </div>
       ) : activeTab === 'PENDING' ? (
-        filteredPending.length === 0 ? (
+        filteredQueue.length === 0 ? (
           <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-slate-500 text-sm">
-            Không có hồ sơ phương tiện nào đang chờ xác minh.
+            Không có hồ sơ phương tiện nào cần xử lý.
           </div>
         ) : (
-          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-sm">
-                <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-                    <th className="py-3 px-4">Biển số & Loại xe</th>
-                    <th className="py-3 px-4">Thông tin xe</th>
-                    <th className="py-3 px-4">Giấy tờ đăng ký</th>
-                    <th className="py-3 px-4">Ngày gửi</th>
-                    <th className="py-3 px-4">Trạng thái</th>
-                    <th className="py-3 px-4 text-right">Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filteredPending.map((item) => (
-                    <tr key={item.id} className="hover:bg-slate-50/70">
-                      <td className="py-3.5 px-4">
-                        <div className="font-bold text-slate-900">
-                          {item.plate_number || 'XE ĐẠP'}
-                        </div>
-                        <div className="text-xs text-slate-500">{item.type}</div>
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <div className="text-slate-800 font-medium">
-                          {[item.brand, item.model].filter(Boolean).join(' ') || '—'}
-                        </div>
-                        <div className="text-xs text-slate-500">
-                          Màu: {item.color || '—'} • Năm: {item.manufacture_year || '—'}
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <div className="text-slate-800">
-                          {item.document_type || 'Chưa có'} —{' '}
-                          <span className="font-mono text-xs">
-                            {item.document_number || '—'}
-                          </span>
-                        </div>
-                        <div className="text-xs text-slate-500">
-                          Chủ xe: {item.owner_name || '—'}
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-4 text-xs text-slate-600">
-                        {formatDateTime(item.created_at)}
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">
-                          <Clock className="w-3.5 h-3.5" />
-                          {item.verify_status}
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-4 text-right">
-                        <div className="inline-flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => openReviewModal(item.id, false)}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-100 cursor-pointer"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                            <span>Xem</span>
-                          </button>
+          <div className="space-y-6">
+            {underReviewItems.length > 0 && (
+              <section className="space-y-2.5">
+                <div className="flex items-center justify-between px-1">
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-blue-100 text-blue-800">
+                      <ScanSearch className="w-3.5 h-3.5" />
+                      Đang kiểm duyệt ({underReviewItems.length})
+                    </span>
+                    <span className="text-xs text-slate-500">
+                      Đã tiếp nhận — chờ ra quyết định duyệt hoặc từ chối
+                    </span>
+                  </div>
+                </div>
+                {renderQueueTable(underReviewItems, 'UNDER_REVIEW')}
+              </section>
+            )}
 
-                          <button
-                            type="button"
-                            disabled={reviewingId === item.id}
-                            onClick={() => handleQuickStartReview(item.id)}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#2563EB] text-white text-xs font-semibold hover:bg-[#1D4ED8] disabled:opacity-50 cursor-pointer"
-                          >
-                            <Play className="w-3.5 h-3.5" />
-                            <span>
-                              {reviewingId === item.id ? 'Đang mở...' : 'Tiếp nhận duyệt'}
-                            </span>
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <section className="space-y-2.5">
+              <div className="flex items-center justify-between px-1">
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">
+                    <Clock className="w-3.5 h-3.5" />
+                    Chờ tiếp nhận ({pendingItems.length})
+                  </span>
+                </div>
+              </div>
+
+              {pendingItems.length === 0 ? (
+                <div className="bg-white border border-slate-200 rounded-xl p-6 text-center text-slate-400 text-sm">
+                  Không còn hồ sơ mới ở trạng thái chờ tiếp nhận.
+                </div>
+              ) : (
+                renderQueueTable(pendingItems, 'PENDING')
+              )}
+            </section>
           </div>
         )
       ) : filteredHistory.length === 0 ? (
@@ -376,12 +467,12 @@ export default function StaffVehiclesPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-                  <th className="py-3 px-4">Thời gian</th>
-                  <th className="py-3 px-4">Biển số xe</th>
-                  <th className="py-3 px-4">Người duyệt</th>
-                  <th className="py-3 px-4">Quyết định / Trạng thái</th>
-                  <th className="py-3 px-4">Ghi chú / Lý do</th>
+                <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 text-xs uppercase tracking-wider">
+                  <th className="py-3 px-4 font-semibold">Thời gian</th>
+                  <th className="py-3 px-4 font-semibold">Biển số / Mã xe</th>
+                  <th className="py-3 px-4 font-semibold">Người duyệt</th>
+                  <th className="py-3 px-4 font-semibold">Quyết định</th>
+                  <th className="py-3 px-4 font-semibold">Lý do / Ghi chú</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -390,16 +481,16 @@ export default function StaffVehiclesPage() {
                   const isRejected = log.decision === 'REJECTED';
                   return (
                     <tr key={log.id} className="hover:bg-slate-50/70">
-                      <td className="py-3.5 px-4 text-xs text-slate-600">
+                      <td className="py-3.5 px-4 text-xs text-slate-600 whitespace-nowrap">
                         {formatDateTime(log.created_at)}
                       </td>
-                      <td className="py-3.5 px-4 font-bold text-slate-900">
+                      <td className="py-3.5 px-4 font-semibold text-slate-900">
                         {log.plate_number || log.vehicle_id?.slice(0, 8)}
                       </td>
                       <td className="py-3.5 px-4 text-slate-700">
                         {log.reviewer_name || log.reviewer_id || '—'}
                       </td>
-                      <td className="py-3.5 px-4">
+                      <td className="py-3.5 px-4 whitespace-nowrap">
                         <span
                           className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold ${
                             isApproved
@@ -439,10 +530,10 @@ export default function StaffVehiclesPage() {
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-lg font-bold text-slate-900">
-                  Hồ sơ phương tiện — {selectedVehicle.plate_number || 'XE ĐẠP'}
+                  {formatVehicleTitle(selectedVehicle)}
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Trạng thái xác minh hiện tại:{' '}
+                  Trạng thái:{' '}
                   <strong className="text-slate-800">
                     {selectedVehicle.verify_status || 'PENDING'}
                   </strong>
@@ -466,50 +557,66 @@ export default function StaffVehiclesPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm bg-slate-50 p-4 rounded-xl border border-slate-200/70">
                   <div>
                     <span className="text-slate-500">Loại xe:</span>{' '}
-                    <strong className="text-slate-900">{selectedVehicle.type}</strong>
+                    <strong className="text-slate-900">
+                      {TYPE_LABEL[selectedVehicle.type] || selectedVehicle.type}
+                    </strong>
                   </div>
                   <div>
                     <span className="text-slate-500">Hãng / Dòng:</span>{' '}
                     <strong className="text-slate-900">
-                      {[selectedVehicle.brand, selectedVehicle.model].filter(Boolean).join(' ') || '—'}
+                      {[selectedVehicle.brand, selectedVehicle.model]
+                        .filter(Boolean)
+                        .join(' ') || '—'}
                     </strong>
                   </div>
                   <div>
-                    <span className="text-slate-500">Màu sắc / Năm SX:</span>{' '}
+                    <span className="text-slate-500">Màu sắc:</span>{' '}
                     <strong className="text-slate-900">
-                      {selectedVehicle.color || '—'} / {selectedVehicle.manufacture_year || '—'}
+                      {selectedVehicle.color || '—'}
                     </strong>
                   </div>
                   <div>
-                    <span className="text-slate-500">Chủ xe trên giấy tờ:</span>{' '}
+                    <span className="text-slate-500">Năm sản xuất:</span>{' '}
                     <strong className="text-slate-900">
-                      {selectedVehicle.owner_name || '—'}
+                      {selectedVehicle.manufacture_year || '—'}
                     </strong>
                   </div>
-                  <div>
-                    <span className="text-slate-500">Số khung:</span>{' '}
-                    <strong className="font-mono text-xs text-slate-900">
-                      {selectedVehicle.chassis_number || '—'}
-                    </strong>
-                  </div>
-                  <div>
-                    <span className="text-slate-500">Số máy:</span>{' '}
-                    <strong className="font-mono text-xs text-slate-900">
-                      {selectedVehicle.engine_number || '—'}
-                    </strong>
-                  </div>
-                  <div>
-                    <span className="text-slate-500">Giấy tờ:</span>{' '}
-                    <strong className="text-slate-900">
-                      {selectedVehicle.document_type || '—'} ({selectedVehicle.document_number || '—'})
-                    </strong>
-                  </div>
-                  <div>
-                    <span className="text-slate-500">Nơi cấp:</span>{' '}
-                    <strong className="text-slate-900">
-                      {selectedVehicle.issuing_authority || '—'}
-                    </strong>
-                  </div>
+
+                  {!isSelectedBicycle && (
+                    <>
+                      <div>
+                        <span className="text-slate-500">Chủ xe:</span>{' '}
+                        <strong className="text-slate-900">
+                          {selectedVehicle.owner_name || '—'}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500">Giấy tờ:</span>{' '}
+                        <strong className="text-slate-900">
+                          {selectedVehicle.document_type || '—'} (
+                          {selectedVehicle.document_number || '—'})
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500">Số khung:</span>{' '}
+                        <strong className="font-mono text-xs text-slate-900">
+                          {selectedVehicle.chassis_number || '—'}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500">Số máy:</span>{' '}
+                        <strong className="font-mono text-xs text-slate-900">
+                          {selectedVehicle.engine_number || '—'}
+                        </strong>
+                      </div>
+                      <div className="sm:col-span-2">
+                        <span className="text-slate-500">Nơi cấp:</span>{' '}
+                        <strong className="text-slate-900">
+                          {selectedVehicle.issuing_authority || '—'}
+                        </strong>
+                      </div>
+                    </>
+                  )}
                 </div>
 
                 {docFileUrl ? (
@@ -517,7 +624,7 @@ export default function StaffVehiclesPage() {
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-sm text-blue-900 font-medium">
                         <FileText className="w-4 h-4 text-[#2563EB] shrink-0" />
-                        <span>Giấy tờ đăng ký xe đã tải lên</span>
+                        <span>Giấy tờ đăng ký xe</span>
                       </div>
                       <a
                         href={resolvedDocUrl}
@@ -525,14 +632,14 @@ export default function StaffVehiclesPage() {
                         rel="noreferrer"
                         className="inline-flex items-center gap-1 text-xs font-semibold text-[#2563EB] hover:underline shrink-0"
                       >
-                        <span>Mở tài liệu</span>
+                        <span></span>
                         <ExternalLink className="w-3.5 h-3.5" />
                       </a>
                     </div>
 
                     {isPdfDoc ? (
                       <p className="text-xs text-slate-600">
-                        Tệp định dạng PDF — bấm &ldquo;Mở tài liệu&rdquo; để xem toàn màn hình.
+                        Tệp PDF — bấm &ldquo;Mở tài liệu&rdquo; để xem đầy đủ.
                       </p>
                     ) : (
                       <img
@@ -543,29 +650,39 @@ export default function StaffVehiclesPage() {
                     )}
                   </div>
                 ) : (
-                  <div className="p-3 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-500">
-                    Chưa có tệp giấy tờ đăng ký đính kèm cho phương tiện này.
-                  </div>
+                  !isSelectedBicycle &&
+                  hasDocInfo && (
+                    <div className="p-3 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-500">
+                      Chưa có tệp giấy tờ đăng ký đính kèm.
+                    </div>
+                  )
                 )}
 
                 {/* Lịch sử thao tác của riêng xe này */}
                 <div className="space-y-2">
                   <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                    Lịch sử xác minh của xe này ({vehicleLogs.length})
+                    Lịch sử xác minh ({vehicleLogs.length})
                   </h4>
                   {vehicleLogs.length === 0 ? (
                     <p className="text-xs text-slate-500">Chưa có log xác minh.</p>
                   ) : (
                     <div className="max-h-36 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-lg px-3">
                       {vehicleLogs.map((l) => (
-                        <div key={l.id} className="py-2 text-xs flex justify-between gap-2">
+                        <div
+                          key={l.id}
+                          className="py-2 text-xs flex justify-between gap-2"
+                        >
                           <div>
-                            <strong className="text-slate-800">{l.decision || l.status}</strong>{' '}
+                            <strong className="text-slate-800">
+                              {l.decision || l.status}
+                            </strong>{' '}
                             <span className="text-slate-500">
-                              bởi {l.reviewer_name || l.reviewer_id || 'Staff'}
+                              • {l.reviewer_name || l.reviewer_id || 'Staff'}
                             </span>
                             {l.reason && (
-                              <div className="text-slate-600 mt-0.5">Lý do: {l.reason}</div>
+                              <div className="text-slate-600 mt-0.5">
+                                {l.reason}
+                              </div>
                             )}
                           </div>
                           <span className="text-slate-400 shrink-0">
@@ -577,7 +694,6 @@ export default function StaffVehiclesPage() {
                   )}
                 </div>
 
-                {/* Form duyệt / từ chối khi xe đang UNDER_REVIEW (hoặc cho phép chuyển review trước) */}
                 {selectedVehicle.verify_status === 'PENDING' && (
                   <div className="pt-2 border-t border-slate-100 flex justify-end">
                     <button
@@ -586,7 +702,7 @@ export default function StaffVehiclesPage() {
                       className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#2563EB] text-white text-sm font-semibold hover:bg-[#1D4ED8] cursor-pointer"
                     >
                       <Play className="w-4 h-4" />
-                      <span>Chuyển sang UNDER_REVIEW để ra quyết định</span>
+                      <span>Tiếp nhận kiểm duyệt</span>
                     </button>
                   </div>
                 )}
@@ -607,7 +723,7 @@ export default function StaffVehiclesPage() {
                         }`}
                       >
                         <CheckCircle2 className="w-4 h-4" />
-                        <span>Duyệt xe (VERIFIED)</span>
+                        <span>Duyệt (VERIFIED)</span>
                       </button>
 
                       <button
@@ -637,8 +753,8 @@ export default function StaffVehiclesPage() {
                         onChange={(e) => setReason(e.target.value)}
                         placeholder={
                           decision === 'REJECTED'
-                            ? 'VD: Ảnh giấy đăng ký bị mờ, biển số không khớp...'
-                            : 'VD: Thông tin hợp lệ, giấy tờ rõ ràng'
+                            ? 'VD: Ảnh giấy tờ bị mờ, thông tin chưa khớp...'
+                            : 'VD: Hồ sơ hợp lệ'
                         }
                         className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-[#2563EB]"
                       />
@@ -657,7 +773,7 @@ export default function StaffVehiclesPage() {
                         disabled={submittingDecision}
                         className="px-4 py-2 rounded-lg bg-[#2563EB] text-white text-sm font-semibold hover:bg-[#1D4ED8] disabled:opacity-50 cursor-pointer"
                       >
-                        {submittingDecision ? 'Đang lưu...' : 'Xác nhận quyết định'}
+                        {submittingDecision ? 'Đang lưu...' : 'Xác nhận'}
                       </button>
                     </div>
                   </form>
