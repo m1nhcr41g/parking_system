@@ -8,6 +8,7 @@ router.use(authenticateToken, authorizeRoles('CUSTOMER'));
 
 router.get('/plans', subscriptionController.getAllPlans);
 router.post('/subscribe', subscriptionController.subscribePlan);
+router.post('/:id/renew', subscriptionController.renewSubscription);
 router.get('/my-plans', subscriptionController.getMySubscriptions);
 
 module.exports = router;

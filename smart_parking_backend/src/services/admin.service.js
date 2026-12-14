@@ -34,6 +34,10 @@ class AdminService {
     }
   }
 
+  async deletePricingRule(id){
+    return await pricingRepository.deletePricingRule(id);
+  }
+
   // --- KHU VỰC ---
   async createParkingArea(data) {
     if (!data.parkingLotId || !data.name || !data.capacity || !data.vehicleType) {

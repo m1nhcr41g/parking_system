@@ -87,6 +87,7 @@ export default function BookingSubscriptionPage() {
   const [walletBalance, setWalletBalance] = useState(0);
   const [vehicles, setVehicles] = useState([]);
   const [lots, setLots] = useState([]);
+  const [areas, setAreas] = useState([]);
   const [slots, setSlots] = useState([]);
   const [myBookings, setMyBookings] = useState([]);
   const [plans, setPlans] = useState([]);
@@ -95,6 +96,7 @@ export default function BookingSubscriptionPage() {
   const [bookingForm, setBookingForm] = useState({
     vehicle_id: '',
     lot_id: '',
+    area_id: '',
     slot_id: '',
     start_time: getDefaultStartTime(),
     duration_hours: '2',
@@ -105,7 +107,7 @@ export default function BookingSubscriptionPage() {
     lot_id: '',
     plan_id: '',
     start_date: new Date().toISOString().slice(0, 10),
-    auto_renew: true,
+    auto_renew: false,
   });
 
   const fetchAllData = async () => {
@@ -145,13 +147,19 @@ export default function BookingSubscriptionPage() {
 
       if (lotRes.status === 'fulfilled') {
         const rawLots = lotRes.value.data?.data || lotRes.value.data || [];
-        const lotList = Array.isArray(rawLots) ? rawLots : [];
+        const lotList = Array.isArray(rawLots)
+          ? rawLots.filter(
+              (lot) => !lot.status || lot.status.toUpperCase() === 'ACTIVE'
+            )
+          : [];
         setLots(lotList);
         if (lotList.length > 0) {
           const defaultLotId = String(lotList[0].id || lotList[0].lot_id);
           setBookingForm((prev) => ({ ...prev, lot_id: prev.lot_id || defaultLotId }));
           setSubForm((prev) => ({ ...prev, lot_id: prev.lot_id || defaultLotId }));
         }
+      } else {
+        toast.error('Không thể tải danh sách bãi đỗ');
       }
 
       if (bookingRes.status === 'fulfilled') {
@@ -197,26 +205,78 @@ export default function BookingSubscriptionPage() {
   }, [vehicles, subForm.vehicle_id]);
 
   useEffect(() => {
-    const loadAvailableSlots = async () => {
-      if (!bookingForm.lot_id) {
-        setSlots([]);
-        return;
-      }
+    let cancelled = false;
+
+    const loadAreas = async () => {
+      setAreas([]);
+      setSlots([]);
+      setBookingForm((prev) => ({ ...prev, area_id: '', slot_id: '' }));
+      if (!bookingForm.lot_id) return;
+
       try {
-        const vType =
+        const res = await bookingApi.getAreasByLot(bookingForm.lot_id);
+        const rawAreas = res.data?.data || res.data || [];
+        const vehicleType = (
           selectedBookingVehicle?.vehicle_type ||
           selectedBookingVehicle?.vehicleType ||
-          undefined;
-        const res = await bookingApi.getAvailableSlots(bookingForm.lot_id, {
-          status: 'AVAILABLE',
-          vehicle_type: vType,
+          ''
+        ).toUpperCase();
+        const areaList = (Array.isArray(rawAreas) ? rawAreas : []).filter((area) => {
+          const areaType = (area.vehicle_type || area.vehicleType || '').toUpperCase();
+          return !vehicleType || !areaType || areaType === vehicleType;
+        });
+
+        if (cancelled) return;
+        setAreas(areaList);
+        setBookingForm((prev) => ({
+          ...prev,
+          area_id: areaList[0] ? String(areaList[0].id || areaList[0].area_id) : '',
+        }));
+      } catch {
+        if (!cancelled) {
+          setAreas([]);
+          toast.error('Không thể tải khu vực của bãi đỗ');
+        }
+      }
+    };
+
+    loadAreas();
+    return () => {
+      cancelled = true;
+    };
+  }, [bookingForm.lot_id, selectedBookingVehicle]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadAvailableSlots = async () => {
+      setSlots([]);
+      setBookingForm((prev) => ({ ...prev, slot_id: '' }));
+      if (!bookingForm.area_id || !bookingForm.start_time || !bookingForm.duration_hours) {
+        return;
+      }
+
+      const startDate = new Date(bookingForm.start_time);
+      const endDate = new Date(
+        startDate.getTime() + Math.max(1, Number(bookingForm.duration_hours)) * 3600000
+      );
+      if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
+        return;
+      }
+
+      try {
+        const res = await bookingApi.getAvailableSlots({
+          areaId: bookingForm.area_id,
+          startTime: startDate.toISOString(),
+          endTime: endDate.toISOString(),
         });
         const rawSlots = res.data?.data || res.data || [];
         const availableList = Array.isArray(rawSlots)
           ? rawSlots.filter(
-              (s) => (s.status || 'AVAILABLE').toUpperCase() === 'AVAILABLE'
+              (slot) => (slot.status || 'AVAILABLE').toUpperCase() === 'AVAILABLE'
             )
           : [];
+        if (cancelled) return;
         setSlots(availableList);
         setBookingForm((prev) => ({
           ...prev,
@@ -225,12 +285,23 @@ export default function BookingSubscriptionPage() {
             : '',
         }));
       } catch {
-        setSlots([]);
+        if (!cancelled) {
+          setSlots([]);
+          toast.error('Không thể tải danh sách ô đỗ còn trống');
+        }
       }
     };
 
     loadAvailableSlots();
-  }, [bookingForm.lot_id, selectedBookingVehicle]);
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    bookingForm.area_id,
+    bookingForm.start_time,
+    bookingForm.duration_hours,
+    selectedBookingVehicle,
+  ]);
 
   const estimatedBookingFee = useMemo(() => {
     const selectedLot = lots.find(
@@ -277,8 +348,8 @@ export default function BookingSubscriptionPage() {
       toast.error('Vui lòng chọn phương tiện trước khi đặt chỗ');
       return;
     }
-    if (!bookingForm.lot_id || !bookingForm.slot_id) {
-      toast.error('Vui lòng chọn bãi đỗ và vị trí còn trống');
+    if (!bookingForm.lot_id || !bookingForm.area_id || !bookingForm.slot_id) {
+      toast.error('Vui lòng chọn bãi đỗ, khu vực và vị trí còn trống');
       return;
     }
 
@@ -331,6 +402,7 @@ export default function BookingSubscriptionPage() {
       await bookingApi.purchaseSubscription({
         vehicleId: subForm.vehicle_id,
         planId,
+        autoRenew: subForm.auto_renew,
       });
       toast.success('Đăng ký gói vé tháng thành công');
       fetchAllData();
@@ -344,7 +416,7 @@ export default function BookingSubscriptionPage() {
   const handleRenewSubscription = async (subId) => {
     if (!window.confirm('Xác nhận gia hạn gói vé tháng này từ ví SmartPay?')) return;
     try {
-      await bookingApi.renewSubscription(subId, { auto_renew: true });
+      await bookingApi.renewSubscription(subId);
       toast.success('Gia hạn vé tháng thành công');
       fetchAllData();
     } catch (error) {
@@ -459,14 +531,20 @@ export default function BookingSubscriptionPage() {
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                  Khu vực bãi đỗ
+                  Bãi đỗ xe
                 </label>
                 <select
                   required
                   value={bookingForm.lot_id}
-                  onChange={(e) =>
-                    setBookingForm((prev) => ({ ...prev, lot_id: e.target.value }))
-                  }
+                  onChange={(e) => {
+                    const lotId = e.target.value;
+                    setBookingForm((prev) => ({
+                      ...prev,
+                      lot_id: lotId,
+                      area_id: '',
+                      slot_id: '',
+                    }));
+                  }}
                   className="w-full h-9 px-3 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
                 >
                   <option value="">-- Chọn bãi đỗ xe --</option>
@@ -475,6 +553,41 @@ export default function BookingSubscriptionPage() {
                     return (
                       <option key={id} value={id}>
                         {lot.name || lot.lot_name}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  Khu vực
+                </label>
+                <select
+                  required
+                  value={bookingForm.area_id}
+                  disabled={!bookingForm.lot_id || areas.length === 0}
+                  onChange={(e) =>
+                    setBookingForm((prev) => ({
+                      ...prev,
+                      area_id: e.target.value,
+                      slot_id: '',
+                    }))
+                  }
+                  className="w-full h-9 px-3 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#1D4ED8] disabled:bg-slate-50"
+                >
+                  <option value="">
+                    {!bookingForm.lot_id
+                      ? '-- Chọn bãi đỗ trước --'
+                      : areas.length === 0
+                        ? '-- Không có khu vực phù hợp --'
+                        : '-- Chọn khu vực --'}
+                  </option>
+                  {areas.map((area) => {
+                    const id = area.id || area.area_id;
+                    return (
+                      <option key={id} value={id}>
+                        {area.name || area.area_name}
                       </option>
                     );
                   })}
@@ -499,7 +612,11 @@ export default function BookingSubscriptionPage() {
                   className="w-full h-9 px-3 text-xs font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
                 >
                   {slots.length === 0 ? (
-                    <option value="">Không còn ô trống phù hợp</option>
+                    <option value="">
+                      {bookingForm.area_id
+                        ? 'Không còn ô trống phù hợp'
+                        : 'Chọn khu vực trước'}
+                    </option>
                   ) : (
                     slots.map((slot) => {
                       const id = slot.id || slot.slot_id;

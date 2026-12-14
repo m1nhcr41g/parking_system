@@ -1,9 +1,11 @@
 import axiosClient from './axiosClient';
 
 export const bookingApi = {
-  getAvailableLots: () => axiosClient.get('/parking/lots'),
-  getAvailableSlots: (lotId, params) =>
-    axiosClient.get(`/parking/lots/${lotId}/slots`, { params }),
+  getAvailableLots: () => axiosClient.get('/customer/parking/lots'),
+  getAreasByLot: (lotId) =>
+    axiosClient.get(`/customer/parking/lots/${lotId}/areas`),
+  getAvailableSlots: (params) =>
+    axiosClient.get('/customer/bookings/available-slots', { params }),
 
   getMyBookings: () => axiosClient.get('/customer/bookings/my-history'),
   createBooking: (data) =>
@@ -22,7 +24,8 @@ export const bookingApi = {
     axiosClient.post('/customer/subscriptions/subscribe', {
       vehicleId: data.vehicleId ?? data.vehicle_id,
       planId: data.planId ?? data.plan_id,
+      autoRenew: data.autoRenew ?? data.auto_renew ?? false,
     }),
-  renewSubscription: (id, data) =>
-    axiosClient.post(`/customer/subscriptions/${id}/renew`, data),
+  renewSubscription: (id) =>
+    axiosClient.post(`/customer/subscriptions/${id}/renew`),
 };

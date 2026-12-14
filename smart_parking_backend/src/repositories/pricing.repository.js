@@ -85,6 +85,15 @@ class PricingRepository {
       .query(query);
     return result.recordset[0];
   }
+
+  async deletePricingRule(id){
+    const pool = await poolPromise;
+    const result = await pool.request().input('id',sql.VarChar(36),id)
+    .query(` DELETE FROM pricing_rules
+      OUTPUT DELETED.id
+      WHERE id = @id;`);
+      return result.recordset[0]||null
+  };
 }
 
 module.exports = new PricingRepository();

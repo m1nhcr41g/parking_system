@@ -24,6 +24,7 @@ import AdminVehiclesPage from './pages/admin/AdminVehiclesPage';
 import AdminCredentialsPage from './pages/admin/AdminCredentialsPage';
 import ParkingManagementPage from './pages/admin/ParkingManagementPage';
 import ReportsPage from './pages/admin/ReportsPage';
+import PaymentsPage from './pages/admin/PaymentsPage';
 
 import StaffLayout from './layouts/StaffLayout';
 import StaffGatePage from './pages/staff/StaffGatePage';
@@ -31,13 +32,6 @@ import StaffVehiclesPage from './pages/staff/StaffVehiclesPage';
 import StaffSessionsPage from './pages/staff/StaffSessionsPage';
 import StaffAccessLogsPage from './pages/staff/StaffAccessLogsPage';
 import IncidentQueuePage from './pages/staff/IncidentQueuePage';
-
-const PlaceholderPage = ({ title }) => (
-  <div className="bg-white p-6 rounded-xl border border-slate-200/80">
-    <h2 className="m-0 mb-2 text-lg font-bold text-slate-900">{title}</h2>
-    <p className="m-0 text-xs text-slate-500">Giao diện chức năng đang được phát triển...</p>
-  </div>
-);
 
 function App() {
   return (
@@ -99,7 +93,7 @@ function App() {
               <Route path="staff" element={<StaffManagementPage />} />
               <Route path="vehicles" element={<AdminVehiclesPage />} />
               <Route path="credentials" element={<AdminCredentialsPage />} />
-              <Route path="payments" element={<PlaceholderPage title="Quản lý Thanh toán" />} />
+              <Route path="payments" element={<PaymentsPage />} />
               <Route path="users" element={<Navigate to="/admin/customers" replace />} />
             </Route>
           </Route>

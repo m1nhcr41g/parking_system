@@ -24,8 +24,10 @@ export const adminApi = {
     axiosClient.get('/admin/parking-slots', {
       params: { ...params, ...(lotId ? { lotId } : {}) },
     }),
-  getSlotsByArea: (areaId) =>
-    axiosClient.get('/admin/parking-slots', { params: { areaId } }),
+  getSlotsByLot: (lotId, params) =>
+    axiosClient.get('/admin/parking-slots', {
+      params: { ...params, lotId },
+    }),
   createParkingSlot: (data) => axiosClient.post('/admin/parking-slots', data),
   createBatchSlots: (data) => axiosClient.post('/admin/parking-slots/batch', data),
   updateParkingSlot: (id, data) => axiosClient.put(`/admin/parking-slots/${id}`, data),
@@ -38,7 +40,7 @@ export const adminApi = {
 
   getPricingRules: (params) => axiosClient.get('/admin/pricing-rules', { params }),
   createPricingRule: (data) => axiosClient.post('/admin/pricing-rules', data),
-  updatePricingRule: (id, data) => axiosClient.post('/admin/pricing-rules', { data }),
+  updatePricingRule: (id, data) => axiosClient.post('/admin/pricing-rules', data ),
   deletePricingRule: (id) => axiosClient.delete(`/admin/pricing-rules/${id}`),
 
   getVehicles: (params = {}) => axiosClient.get('/admin/vehicles', { params }),

@@ -551,6 +551,22 @@ export default function PricingPage() {
                   Kích hoạt áp dụng biểu phí này ngay sau khi lưu
                 </span>
               </label>
+              <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                Giá tối đa mỗi ngày (VNĐ)
+              </label>
+              <input
+                type="number"
+                name="daily_max_price"
+                required
+                min="0"
+                step="1000"
+                value={formData.daily_max_price}
+                onChange={handleChange}
+                placeholder="Ví dụ: 100000"
+                className="w-full h-9 px-3 text-xs font-mono bg-white border border-slate-200 rounded-lg"
+              />
+            </div>
 
               <div className="flex items-center justify-end gap-2 pt-4 border-t border-slate-100">
                 <button
