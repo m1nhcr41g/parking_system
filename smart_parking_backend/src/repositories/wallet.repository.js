@@ -5,42 +5,83 @@ class WalletRepository {
     const pool = await poolPromise;
     const result = await pool.request()
       .input('userId', sql.VarChar(36), userId)
-      .query(`SELECT id, full_name, wallet_balance FROM users WHERE id = @userId`);
+      .query(`
+        SELECT
+          u.id,
+          u.full_name,
+          u.wallet_balance,
+          ISNULL((
+            SELECT SUM(CASE WHEN wt.type = 'TOP_UP' AND wt.amount > 0 THEN wt.amount ELSE 0 END)
+            FROM wallet_transactions wt
+            WHERE wt.user_id = u.id
+          ), 0) AS total_deposited,
+          ISNULL((
+            SELECT SUM(CASE WHEN wt.type = 'PAYMENT' THEN ABS(wt.amount) ELSE 0 END)
+            FROM wallet_transactions wt
+            WHERE wt.user_id = u.id
+          ), 0) AS total_spent
+        FROM users u
+        WHERE u.id = @userId
+      `);
     return result.recordset[0];
+  }
+
+  async topUpInTransaction(
+    transaction,
+    userId,
+    amount,
+    description = 'Nạp tiền vào ví'
+  ) {
+    const updateResult = await new sql.Request(transaction)
+      .input('userId', sql.VarChar(36), userId)
+      .input('amount', sql.Decimal(18, 2), amount)
+      .query(`
+        UPDATE users
+        SET wallet_balance = wallet_balance + @amount,
+            updated_at = GETDATE()
+        OUTPUT INSERTED.id, INSERTED.wallet_balance
+        WHERE id = @userId;
+      `);
+
+    const updatedUser = updateResult.recordset[0];
+    if (!updatedUser) {
+      throw new Error('Không tìm thấy người dùng để cộng tiền vào ví');
+    }
+
+    await new sql.Request(transaction)
+      .input('userId', sql.VarChar(36), userId)
+      .input('amount', sql.Decimal(18, 2), amount)
+      .input('type', sql.VarChar(20), 'TOP_UP')
+      .input('description', sql.NVarChar(255), description)
+      .query(`
+        INSERT INTO wallet_transactions (user_id, amount, type, description)
+        VALUES (@userId, @amount, @type, @description);
+      `);
+
+    return updatedUser;
   }
 
   async topUp(userId, amount, description = 'Nạp tiền vào ví') {
     const pool = await poolPromise;
     const transaction = new sql.Transaction(pool);
+    let transactionStarted = false;
 
     try {
       await transaction.begin();
-
-      const updateResult = await new sql.Request(transaction)
-        .input('userId', sql.VarChar(36), userId)
-        .input('amount', sql.Decimal(18, 2), amount)
-        .query(`
-          UPDATE users 
-          SET wallet_balance = wallet_balance + @amount,
-              updated_at = GETDATE()
-          OUTPUT INSERTED.id, INSERTED.wallet_balance
-          WHERE id = @userId;
-        `);
-
-      await new sql.Request(transaction)
-        .input('userId', sql.VarChar(36), userId)
-        .input('amount', sql.Decimal(18, 2), amount)
-        .input('type', sql.VarChar(20), 'TOP_UP')
-        .input('description', sql.NVarChar(255), description)
-        .query(`
-          INSERT INTO wallet_transactions (user_id, amount, type, description)
-          VALUES (@userId, @amount, @type, @description);
-        `);
-
+      transactionStarted = true;
+      const result = await this.topUpInTransaction(
+        transaction,
+        userId,
+        amount,
+        description
+      );
       await transaction.commit();
-      return updateResult.recordset[0];
+      transactionStarted = false;
+      return result;
     } catch (error) {
-      await transaction.rollback();
+      if (transactionStarted) {
+        await transaction.rollback();
+      }
       throw error;
     }
   }

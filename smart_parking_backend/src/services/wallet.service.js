@@ -10,6 +10,8 @@ const getWalletInfo = async (userId) => {
   const history = await walletRepository.getTransactionHistory(userId);
   return {
     balance: user.wallet_balance,
+    total_deposited: Number(user.total_deposited || 0),
+    total_spent: Number(user.total_spent || 0),
     transactions: history
   };
 };

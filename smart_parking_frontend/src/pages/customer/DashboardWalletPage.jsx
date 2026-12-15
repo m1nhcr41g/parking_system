@@ -275,7 +275,7 @@ export default function DashboardWalletPage() {
               </p>
             </div>
             <div>
-              <p className="text-[11px] text-slate-400">Đã chi tiêu gửi xe</p>
+              <p className="text-[11px] text-slate-400">Tổng chi từ ví</p>
               <p className="text-sm font-bold font-mono text-slate-100 mt-1">
                 {formatCurrency(wallet.total_spent)}
               </p>

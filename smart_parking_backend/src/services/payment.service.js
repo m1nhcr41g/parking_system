@@ -2,6 +2,73 @@ const payOS = require('../config/payos');
 const { poolPromise, sql } = require('../config/database');
 const walletRepository = require('../repositories/wallet.repository');
 
+const markPaymentAsPaid = async ({ paymentId, orderCode }) => {
+  const pool = await poolPromise;
+  const transaction = new sql.Transaction(pool);
+  let transactionStarted = false;
+
+  try {
+    await transaction.begin();
+    transactionStarted = true;
+
+    let targetPaymentId = paymentId;
+    if (!targetPaymentId) {
+      const pendingPayment = await new sql.Request(transaction)
+        .input('orderCode', sql.BigInt, orderCode)
+        .query(`
+          SELECT TOP (1) id
+          FROM payments WITH (UPDLOCK, HOLDLOCK)
+          WHERE order_code = @orderCode AND status = 'PENDING'
+          ORDER BY created_at ASC, id ASC;
+        `);
+      targetPaymentId = pendingPayment.recordset[0]?.id;
+    }
+
+    let status;
+    if (targetPaymentId) {
+      const updateResult = await new sql.Request(transaction)
+        .input('paymentId', sql.VarChar(36), targetPaymentId)
+        .query(`
+          UPDATE payments
+          SET status = 'PAID'
+          OUTPUT INSERTED.user_id, INSERTED.amount, INSERTED.type, INSERTED.status
+          WHERE id = @paymentId AND status = 'PENDING';
+        `);
+
+      const paidPayment = updateResult.recordset[0];
+      if (paidPayment) {
+        status = paidPayment.status;
+        if (paidPayment.type === 'WALLET_TOPUP') {
+          if (!paidPayment.user_id) {
+            throw new Error('Không tìm thấy người dùng cho giao dịch nạp ví');
+          }
+
+          await walletRepository.topUpInTransaction(
+            transaction,
+            paidPayment.user_id,
+            Number(paidPayment.amount),
+            `Nạp tiền qua payOS (Mã đơn: ${orderCode || targetPaymentId})`
+          );
+        }
+      } else {
+        const currentPayment = await new sql.Request(transaction)
+          .input('paymentId', sql.VarChar(36), targetPaymentId)
+          .query('SELECT status FROM payments WHERE id = @paymentId;');
+        status = currentPayment.recordset[0]?.status;
+      }
+    }
+
+    await transaction.commit();
+    transactionStarted = false;
+    return status;
+  } catch (error) {
+    if (transactionStarted) {
+      await transaction.rollback();
+    }
+    throw error;
+  }
+};
+
 const createPaymentLink = async (userId, { amount, description, orderCode }) => {
   const uniqueOrderCode =
     orderCode ||
@@ -72,45 +139,39 @@ const getPaymentStatus = async (userId, orderCode) => {
   }
 
   if (payment.status === 'PENDING') {
+    let linkInfo;
     try {
-      const linkInfo =
+      linkInfo =
         typeof payOS.getPaymentLinkInformation === 'function'
           ? await payOS.getPaymentLinkInformation(numericOrderCode)
           : await payOS.paymentRequests?.get?.(numericOrderCode);
+    } catch (error) {
+      console.error('Không thể đồng bộ trạng thái thanh toán từ payOS:', error);
+    }
 
-      if (linkInfo?.status === 'PAID') {
-        const updateResult = await pool
+    if (linkInfo?.status === 'PAID') {
+      payment.status =
+        (await markPaymentAsPaid({ paymentId: payment.id, orderCode: numericOrderCode })) ||
+        payment.status;
+    } else if (linkInfo?.status === 'CANCELLED') {
+      const cancelResult = await pool
+        .request()
+        .input('paymentId', sql.VarChar(36), payment.id)
+        .query(`
+          UPDATE payments
+          SET status = 'CANCELLED'
+          OUTPUT INSERTED.status
+          WHERE id = @paymentId AND status = 'PENDING';
+        `);
+      if (cancelResult.recordset[0]) {
+        payment.status = cancelResult.recordset[0].status;
+      } else {
+        const currentPayment = await pool
           .request()
-          .input('orderCode', sql.BigInt, numericOrderCode)
-          .query(`
-            UPDATE payments
-            SET status = 'PAID'
-            OUTPUT INSERTED.user_id, INSERTED.amount, INSERTED.type
-            WHERE order_code = @orderCode AND status = 'PENDING';
-          `);
-
-        const paidRecord = updateResult.recordset[0];
-        if (paidRecord && paidRecord.type === 'WALLET_TOPUP' && paidRecord.user_id) {
-          await walletRepository.topUp(
-            paidRecord.user_id,
-            Number(paidRecord.amount),
-            `Nạp tiền qua payOS (Mã đơn: ${numericOrderCode})`
-          );
-        }
-        payment.status = 'PAID';
-      } else if (linkInfo?.status === 'CANCELLED') {
-        await pool
-          .request()
-          .input('orderCode', sql.BigInt, numericOrderCode)
-          .query(`
-            UPDATE payments
-            SET status = 'CANCELLED'
-            WHERE order_code = @orderCode AND status = 'PENDING';
-          `);
-        payment.status = 'CANCELLED';
+          .input('paymentId', sql.VarChar(36), payment.id)
+          .query('SELECT status FROM payments WHERE id = @paymentId;');
+        payment.status = currentPayment.recordset[0]?.status || payment.status;
       }
-    } catch {
-      // Keep current DB status if payOS lookup is unavailable
     }
   }
 
@@ -131,29 +192,7 @@ const handleWebhook = async (webhookBody) => {
       : await payOS.webhooks.verify(webhookBody);
 
   if (webhookData && webhookData.code === '00') {
-    const orderCode = webhookData.orderCode;
-    const pool = await poolPromise;
-
-    const updateResult = await pool
-      .request()
-      .input('orderCode', sql.BigInt, orderCode)
-      .query(`
-        UPDATE payments
-        SET status = 'PAID'
-        OUTPUT INSERTED.user_id, INSERTED.amount, INSERTED.type
-        WHERE order_code = @orderCode
-          AND status = 'PENDING';
-      `);
-
-    const paidRecord = updateResult.recordset[0];
-
-    if (paidRecord && paidRecord.type === 'WALLET_TOPUP' && paidRecord.user_id) {
-      await walletRepository.topUp(
-        paidRecord.user_id,
-        Number(paidRecord.amount),
-        `Nạp tiền qua payOS (Mã đơn: ${orderCode})`
-      );
-    }
+    await markPaymentAsPaid({ orderCode: webhookData.orderCode });
   }
 
   return { success: true };
