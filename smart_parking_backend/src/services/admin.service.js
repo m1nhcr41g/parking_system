@@ -73,6 +73,54 @@ class AdminService {
     }
   }
 
+  async saveParkingAreaLayout(areaId, { columns, rows, slots }) {
+    const columnCount = Number(columns);
+    const rowCount = Number(rows);
+    if (
+      !areaId ||
+      !Number.isInteger(columnCount) ||
+      columnCount < 4 ||
+      columnCount > 24 ||
+      !Number.isInteger(rowCount) ||
+      rowCount < 4 ||
+      rowCount > 40 ||
+      !Array.isArray(slots)
+    ) {
+      throw new Error('Kích thước sơ đồ hoặc danh sách ô đỗ không hợp lệ');
+    }
+
+    const coordinates = new Set();
+    const slotIds = new Set();
+    for (const slot of slots) {
+      if (
+        !slot.id ||
+        !Number.isInteger(slot.x) ||
+        !Number.isInteger(slot.y) ||
+        slot.x < 0 ||
+        slot.x >= columnCount ||
+        slot.y < 0 ||
+        slot.y >= rowCount
+      ) {
+        throw new Error('Tọa độ ô đỗ nằm ngoài sơ đồ');
+      }
+      if (slotIds.has(String(slot.id))) {
+        throw new Error('Danh sách sơ đồ có ô đỗ bị lặp');
+      }
+      slotIds.add(String(slot.id));
+      const position = `${slot.x}:${slot.y}`;
+      if (coordinates.has(position)) {
+        throw new Error('Không thể đặt hai ô đỗ trùng vị trí');
+      }
+      coordinates.add(position);
+    }
+
+    return await parkingRepository.saveParkingAreaLayout(areaId, {
+      columns: columnCount,
+      rows: rowCount,
+      slots,
+    });
+  }
+
   // --- Ô ĐỖ ---
   async getSlots(filter) {
     return await parkingRepository.getSlots(filter);
@@ -85,13 +133,31 @@ class AdminService {
     return await parkingRepository.createParkingSlot(data);
   }
 
-  async createBatchSlots(parkingAreaId, prefix, count) {
-    if (!parkingAreaId || !prefix || !count || count < 1) {
+  async createBatchSlots(parkingAreaId, prefix, count, startNumber = 1) {
+    const countValue = Number(count);
+    const startValue = Number(startNumber);
+    const normalizedPrefix = String(prefix || '').trim().toUpperCase().replace(/-+$/, '');
+    if (
+      !parkingAreaId ||
+      !normalizedPrefix ||
+      !Number.isInteger(countValue) ||
+      countValue < 1 ||
+      !Number.isInteger(startValue) ||
+      startValue < 1
+    ) {
       throw new Error('Cần cung cấp khu vực, tiền tố mã ô và số lượng hợp lệ');
     }
+    const escapedPrefix = normalizedPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const prefixPattern = new RegExp(`^${escapedPrefix}-(\\d+)$`, 'i');
+    const existingSlots = await parkingRepository.getSlots({ areaId: parkingAreaId });
+    const nextExistingNumber = existingSlots.reduce((max, slot) => {
+      const match = String(slot.code || '').match(prefixPattern);
+      return match ? Math.max(max, Number(match[1])) : max;
+    }, 0) + 1;
+    const firstNumber = Math.max(startValue, nextExistingNumber);
     const createdSlots = [];
-    for (let i = 1; i <= count; i++) {
-      const code = `${prefix.trim().toUpperCase()}-${i < 10 ? '0' + i : i}`;
+    for (let i = firstNumber; i < firstNumber + countValue; i++) {
+      const code = `${normalizedPrefix}-${String(i).padStart(2, '0')}`;
       const slot = await parkingRepository.createParkingSlot({ parkingAreaId, code });
       createdSlots.push(slot);
     }
@@ -139,15 +205,21 @@ class AdminService {
     const firstHourFee = Number(data.firstHourFee);
     const nextHourFee = Number(data.nextHourFee);
     const maxDailyFee = Number(data.maxDailyFee);
+    const dailyBookingFee = Number(data.dailyBookingFee);
     if (
       !data.parkingLotId ||
       !VEHICLE_TYPES.includes(data.vehicleType) ||
       !Number.isFinite(firstHourFee) ||
       !Number.isFinite(nextHourFee) ||
       !Number.isFinite(maxDailyFee) ||
+      !Number.isFinite(dailyBookingFee) ||
+      data.dailyBookingFee === '' ||
+      data.dailyBookingFee === null ||
+      data.dailyBookingFee === undefined ||
       firstHourFee < 0 ||
       nextHourFee < 0 ||
-      maxDailyFee < 0
+      maxDailyFee < 0 ||
+      dailyBookingFee < 0
     ) {
       throw new Error('Vui lòng nhập bãi, loại xe và biểu phí hợp lệ');
     }

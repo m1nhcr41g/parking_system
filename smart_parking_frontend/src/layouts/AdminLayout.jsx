@@ -10,6 +10,7 @@ import {
   Car,
   ShieldCheck,
   CreditCard,
+  CalendarDays,
   Building,
   Tags,
   LogOut,
@@ -79,6 +80,12 @@ const NAV_GROUPS = [
   {
     title: 'Tài chính & Giao dịch',
     items: [
+      {
+        path: '/admin/bookings',
+        label: 'Đặt chỗ & Vé tháng',
+        icon: CalendarDays,
+        adminOnly: true,
+      },
       {
         path: '/admin/payments',
         label: 'Quản lý Thanh toán',

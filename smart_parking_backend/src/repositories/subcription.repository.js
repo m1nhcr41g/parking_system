@@ -22,9 +22,11 @@ class SubscriptionRepository{
         userId,
         vehicleId,
         planId,
+        slotId,
         startDate,
         endDate,
         autoRenew = false,
+        paymentMethod = 'WALLET',
     }) {
         const pool = await poolPromise;
         const transaction = new sql.Transaction(pool);
@@ -34,7 +36,7 @@ class SubscriptionRepository{
             const planResult = await new sql.Request(transaction)
                 .input('planId', sql.VarChar(36), planId)
                 .query(`
-                    SELECT price, vehicle_type
+                    SELECT price, vehicle_type, duration
                     FROM subscription_plans WITH (UPDLOCK, HOLDLOCK)
                     WHERE id = @planId AND status = 'ACTIVE';
                 `);
@@ -67,36 +69,167 @@ class SubscriptionRepository{
                 throw new Error('Gói thuê bao không áp dụng cho loại phương tiện đã chọn');
             }
 
-            await walletRepository.deductBalanceInTransaction(
-                transaction,
-                userId,
-                Number(plan.price),
-                `Thanh toán gói thuê bao ${planId}`
-            );
+            const vehicleConflict = await new sql.Request(transaction)
+                .input('vehicleId', sql.VarChar(36), vehicleId)
+                .input('startDate', sql.DateTime2, new Date(startDate))
+                .input('endDate', sql.DateTime2, new Date(endDate))
+                .query(`
+                    SELECT TOP 1 id
+                    FROM bookings WITH (UPDLOCK, HOLDLOCK)
+                    WHERE vehicle_id = @vehicleId
+                      AND (
+                        status IN ('CONFIRMED', 'CHECKED_IN')
+                        OR (status = 'PENDING' AND created_at >= DATEADD(MINUTE, -15, GETDATE()))
+                      )
+                      AND start_time < @endDate AND end_time > @startDate
+                    UNION ALL
+                    SELECT TOP 1 id
+                    FROM service_subscriptions WITH (UPDLOCK, HOLDLOCK)
+                    WHERE vehicle_id = @vehicleId
+                      AND (
+                        status = 'ACTIVE'
+                        OR (status = 'PENDING' AND created_at >= DATEADD(MINUTE, -15, GETDATE()))
+                      )
+                      AND start_date < @endDate AND end_date > @startDate
+                `);
+            if (vehicleConflict.recordset.length > 0) {
+                throw new Error('Phương tiện đã có lịch đặt hoặc thuê bao trùng thời gian');
+            }
+
+            if (!slotId) {
+                throw new Error('Vui lòng chọn ô đỗ cố định cho gói thuê bao');
+            }
+            if (!['WALLET', 'PAYOS'].includes(paymentMethod)) {
+                throw new Error('Phương thức thanh toán thuê bao không hợp lệ');
+            }
+            if (paymentMethod === 'PAYOS' && Number(plan.price) <= 0) {
+                throw new Error('Giá gói phải lớn hơn 0 để thanh toán qua payOS');
+            }
+
+            const slotResult = await new sql.Request(transaction)
+                .input('slotId', sql.VarChar(36), slotId)
+                .input('vehicleType', sql.VarChar(20), vehicle.type)
+                .input('startDate', sql.DateTime2, new Date(startDate))
+                .input('endDate', sql.DateTime2, new Date(endDate))
+                .query(`
+                    SELECT ps.id
+                    FROM parking_slots ps WITH (UPDLOCK, HOLDLOCK)
+                    INNER JOIN parking_areas pa ON pa.id = ps.parking_area_id
+                    INNER JOIN parking_lots pl ON pl.id = pa.parking_lot_id
+                    WHERE ps.id = @slotId
+                      AND pa.vehicle_type = @vehicleType
+                      AND ps.status = 'AVAILABLE'
+                      AND pl.status = 'ACTIVE'
+                      AND NOT EXISTS (
+                        SELECT 1 FROM bookings b
+                        WHERE b.slot_id = ps.id
+                          AND (
+                            b.status IN ('CONFIRMED', 'CHECKED_IN')
+                            OR (b.status = 'PENDING' AND b.created_at >= DATEADD(MINUTE, -15, GETDATE()))
+                          )
+                          AND b.start_time < @endDate AND b.end_time > @startDate
+                      )
+                      AND NOT EXISTS (
+                        SELECT 1 FROM service_subscriptions ss WITH (UPDLOCK, HOLDLOCK)
+                        WHERE ss.slot_id = ps.id
+                          AND (
+                            ss.status = 'ACTIVE'
+                            OR (ss.status = 'PENDING' AND ss.created_at >= DATEADD(MINUTE, -15, GETDATE()))
+                          )
+                          AND ss.start_date < @endDate AND ss.end_date > @startDate
+                      )
+                `);
+            if (!slotResult.recordset[0]) {
+                throw new Error('Ô đỗ đã có lịch giữ chỗ hoặc không phù hợp với phương tiện');
+            }
+
+            const subscriptionStatus = paymentMethod === 'WALLET' ? 'ACTIVE' : 'PENDING';
 
             const result = await new sql.Request(transaction)
                 .input('userId', sql.VarChar(36), userId)
                 .input('vehicleId', sql.VarChar(36), vehicleId)
                 .input('planId', sql.VarChar(36), planId)
+                .input('slotId', sql.VarChar(36), slotId)
                 .input('startDate', sql.DateTime2, new Date(startDate))
                 .input('endDate', sql.DateTime2, new Date(endDate))
                 .input('autoRenew', sql.Bit, autoRenew === true)
+                .input('subscriptionStatus', sql.VarChar(20), subscriptionStatus)
                 .query(`
                     INSERT INTO service_subscriptions (
-                        user_id, vehicle_id, plan_id, start_date, end_date, status, auto_renew
+                        user_id, vehicle_id, plan_id, start_date, end_date,
+                        status, auto_renew, slot_id
                     )
                     OUTPUT INSERTED.*
                     VALUES (
-                        @userId, @vehicleId, @planId, @startDate, @endDate, 'ACTIVE', @autoRenew
+                        @userId, @vehicleId, @planId, @startDate, @endDate,
+                        @subscriptionStatus, @autoRenew, @slotId
                     );
                 `);
 
+            const subscription = result.recordset[0];
+            if (paymentMethod === 'WALLET' && Number(plan.price) > 0) {
+                await walletRepository.deductBalanceInTransaction(
+                    transaction,
+                    userId,
+                    Number(plan.price),
+                    `Thanh toán gói thuê bao ${subscription.id}`
+                );
+            }
+
+            const paymentResult = await new sql.Request(transaction)
+                .input('userId', sql.VarChar(36), userId)
+                .input('amount', sql.Decimal(10, 2), Number(plan.price))
+                .input('method', sql.VarChar(30), paymentMethod)
+                .input('subscriptionId', sql.VarChar(36), subscription.id)
+                .input('paymentStatus', sql.VarChar(20), paymentMethod === 'WALLET' ? 'PAID' : 'PENDING')
+                .query(`
+                    INSERT INTO payments (
+                        user_id, type, amount, status, method, subscription_id
+                    )
+                    OUTPUT INSERTED.id
+                    VALUES (
+                        @userId, 'SUBSCRIPTION', @amount, @paymentStatus,
+                        @method, @subscriptionId
+                    )
+                `);
+
+            if (paymentMethod === 'WALLET') {
+                const invoiceNumber = `INV-${subscription.id.replace(/-/g, '').slice(0, 20).toUpperCase()}`;
+                await new sql.Request(transaction)
+                    .input('invoiceNumber', sql.VarChar(50), invoiceNumber)
+                    .input('userId', sql.VarChar(36), userId)
+                    .input('paymentId', sql.VarChar(36), paymentResult.recordset[0].id)
+                    .input('amount', sql.Decimal(10, 2), Number(plan.price))
+                    .query(`
+                        INSERT INTO invoices (invoice_number, user_id, payment_id, amount)
+                        VALUES (@invoiceNumber, @userId, @paymentId, @amount)
+                    `);
+            }
+
             await transaction.commit();
-            return result.recordset[0];
+            return {
+                ...subscription,
+                payment_id: paymentResult.recordset[0].id,
+                payment_method: paymentMethod,
+                payment_status: paymentMethod === 'WALLET' ? 'PAID' : 'PENDING',
+            };
         } catch (error) {
             await transaction.rollback();
             throw error;
         }
+    }
+
+    async cancelUnlinkedPendingSubscription(subscriptionId, userId) {
+        const pool = await poolPromise;
+        await pool.request()
+            .input('subscriptionId', sql.VarChar(36), subscriptionId)
+            .input('userId', sql.VarChar(36), userId)
+            .query(`
+                UPDATE service_subscriptions SET status = 'CANCELLED'
+                WHERE id = @subscriptionId AND user_id = @userId AND status = 'PENDING';
+                UPDATE payments SET status = 'CANCELLED'
+                WHERE subscription_id = @subscriptionId AND status = 'PENDING';
+            `);
     }
 
     async renewSubscription(userId, subscriptionId) {
@@ -142,12 +275,14 @@ class SubscriptionRepository{
                     : now;
             const endDate = addSubscriptionDuration(startDate, subscription.duration);
 
-            await walletRepository.deductBalanceInTransaction(
-                transaction,
-                userId,
-                Number(subscription.price),
-                `Gia hạn gói thuê bao ${subscription.id}`
-            );
+            if (Number(subscription.price) > 0) {
+                await walletRepository.deductBalanceInTransaction(
+                    transaction,
+                    userId,
+                    Number(subscription.price),
+                    `Gia hạn gói thuê bao ${subscription.id}`
+                );
+            }
 
             const result = await new sql.Request(transaction)
                 .input('subscriptionId', sql.VarChar(36), subscriptionId)
@@ -157,6 +292,26 @@ class SubscriptionRepository{
                     SET end_date = @endDate, status = 'ACTIVE'
                     OUTPUT INSERTED.*
                     WHERE id = @subscriptionId;
+                `);
+
+            const paymentResult = await new sql.Request(transaction)
+                .input('userId', sql.VarChar(36), userId)
+                .input('amount', sql.Decimal(10, 2), Number(subscription.price))
+                .input('subscriptionId', sql.VarChar(36), subscriptionId)
+                .query(`
+                    INSERT INTO payments (user_id, type, amount, status, method, subscription_id)
+                    OUTPUT INSERTED.id
+                    VALUES (@userId, 'SUBSCRIPTION', @amount, 'PAID', 'WALLET', @subscriptionId);
+                `);
+            const invoiceNumber = `INV-${paymentResult.recordset[0].id.replace(/-/g, '').slice(0, 20).toUpperCase()}`;
+            await new sql.Request(transaction)
+                .input('invoiceNumber', sql.VarChar(50), invoiceNumber)
+                .input('userId', sql.VarChar(36), userId)
+                .input('paymentId', sql.VarChar(36), paymentResult.recordset[0].id)
+                .input('amount', sql.Decimal(10, 2), Number(subscription.price))
+                .query(`
+                    INSERT INTO invoices (invoice_number, user_id, payment_id, amount)
+                    VALUES (@invoiceNumber, @userId, @paymentId, @amount)
                 `);
 
             await transaction.commit();
@@ -221,12 +376,14 @@ class SubscriptionRepository{
                 }
 
                 try {
-                    await walletRepository.deductBalanceInTransaction(
-                        transaction,
-                        subscription.user_id,
-                        Number(subscription.price),
-                        `Tự động gia hạn gói thuê bao ${subscription.id}`
-                    );
+                    if (Number(subscription.price) > 0) {
+                        await walletRepository.deductBalanceInTransaction(
+                            transaction,
+                            subscription.user_id,
+                            Number(subscription.price),
+                            `Tự động gia hạn gói thuê bao ${subscription.id}`
+                        );
+                    }
                 } catch (error) {
                     if (error.code !== 'INSUFFICIENT_WALLET_BALANCE') {
                         throw error;
@@ -255,6 +412,26 @@ class SubscriptionRepository{
                         WHERE id = @subscriptionId;
                     `);
 
+                const paymentResult = await new sql.Request(transaction)
+                    .input('userId', sql.VarChar(36), subscription.user_id)
+                    .input('amount', sql.Decimal(10, 2), Number(subscription.price))
+                    .input('subscriptionId', sql.VarChar(36), subscription.id)
+                    .query(`
+                        INSERT INTO payments (user_id, type, amount, status, method, subscription_id)
+                        OUTPUT INSERTED.id
+                        VALUES (@userId, 'SUBSCRIPTION', @amount, 'PAID', 'WALLET', @subscriptionId);
+                    `);
+                const invoiceNumber = `INV-${paymentResult.recordset[0].id.replace(/-/g, '').slice(0, 20).toUpperCase()}`;
+                await new sql.Request(transaction)
+                    .input('invoiceNumber', sql.VarChar(50), invoiceNumber)
+                    .input('userId', sql.VarChar(36), subscription.user_id)
+                    .input('paymentId', sql.VarChar(36), paymentResult.recordset[0].id)
+                    .input('amount', sql.Decimal(10, 2), Number(subscription.price))
+                    .query(`
+                        INSERT INTO invoices (invoice_number, user_id, payment_id, amount)
+                        VALUES (@invoiceNumber, @userId, @paymentId, @amount)
+                    `);
+
                 await transaction.commit();
                 summary.renewed += 1;
             } catch (error) {
@@ -268,10 +445,15 @@ class SubscriptionRepository{
     async getUserSubscriptions(userId) {
     const pool = await poolPromise;
     const query = `
-      SELECT ss.*, sp.name AS plan_name, sp.duration, sp.price, ISNULL(v.plate_number, N'BICYCLE') AS plate_number, v.type AS  vehicle_type
+      SELECT ss.*, sp.name AS plan_name, sp.duration, sp.price,
+        ISNULL(v.plate_number, N'BICYCLE') AS plate_number, v.type AS vehicle_type,
+        sl.code AS slot_code, pa.name AS area_name, pl.name AS lot_name
       FROM service_subscriptions ss
       JOIN subscription_plans sp ON ss.plan_id = sp.id
       JOIN vehicles v ON ss.vehicle_id = v.id
+      LEFT JOIN parking_slots sl ON sl.id = ss.slot_id
+      LEFT JOIN parking_areas pa ON pa.id = sl.parking_area_id
+      LEFT JOIN parking_lots pl ON pl.id = pa.parking_lot_id
       WHERE ss.user_id = @userId
       ORDER BY ss.created_at DESC;
     `;
@@ -294,6 +476,23 @@ class SubscriptionRepository{
     `;
     const result = await pool.request().query(query);
     return result.recordset;
+    }
+
+    async expireUnpaidSubscriptions() {
+        const pool = await poolPromise;
+        const result = await pool.request().query(`
+            UPDATE ss
+            SET status = 'CANCELLED'
+            OUTPUT INSERTED.id
+            FROM service_subscriptions ss
+            WHERE ss.status = 'PENDING'
+              AND ss.created_at < DATEADD(MINUTE, -15, GETDATE())
+              AND NOT EXISTS (
+                SELECT 1 FROM payments p
+                WHERE p.subscription_id = ss.id AND p.status = 'PAID'
+              );
+        `);
+        return result.recordsets[0] || [];
     }
 }
 module.exports = new SubscriptionRepository();

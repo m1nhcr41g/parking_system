@@ -23,6 +23,7 @@ const INITIAL_FORM = {
   first_hour_fee: '',
   next_hour_fee: '',
   max_daily_fee: '',
+  daily_booking_fee: '',
 };
 
 const INITIAL_PLAN_FORM = {
@@ -138,6 +139,7 @@ export default function PricingPage() {
       first_hour_fee: String(rule.first_hour_fee ?? ''),
       next_hour_fee: String(rule.next_hour_fee ?? ''),
       max_daily_fee: String(rule.max_daily_fee ?? ''),
+      daily_booking_fee: String(rule.daily_booking_fee ?? ''),
     });
     setIsModalOpen(true);
   };
@@ -160,6 +162,7 @@ export default function PricingPage() {
       firstHourFee: Number(formData.first_hour_fee),
       nextHourFee: Number(formData.next_hour_fee),
       maxDailyFee: Number(formData.max_daily_fee),
+      dailyBookingFee: Number(formData.daily_booking_fee),
     };
 
     try {
@@ -366,20 +369,21 @@ export default function PricingPage() {
                 <th className="py-3.5 px-4">Loại xe</th>
                 <th className="py-3.5 px-4 text-right">Giờ đầu</th>
                 <th className="py-3.5 px-4 text-right">Mỗi giờ tiếp theo</th>
-                <th className="py-3.5 px-4 text-right">Tối đa / ngày</th>
+                <th className="py-3.5 px-4 text-right">Tối đa / ngày (vãng lai)</th>
+                <th className="py-3.5 px-4 text-right">Đặt trước / ngày</th>
                 <th className="py-3.5 px-4 text-right">Thao tác</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
               {loading ? (
                 <tr>
-                  <td colSpan="6" className="py-12 text-center text-slate-400">
+                  <td colSpan="7" className="py-12 text-center text-slate-400">
                     Đang tải biểu phí...
                   </td>
                 </tr>
               ) : filteredRules.length === 0 ? (
                 <tr>
-                  <td colSpan="6" className="py-12 text-center text-slate-400">
+                  <td colSpan="7" className="py-12 text-center text-slate-400">
                     Chưa có biểu phí nào phù hợp bộ lọc
                   </td>
                 </tr>
@@ -415,6 +419,12 @@ export default function PricingPage() {
 
                       <td className="py-3.5 px-4 text-right font-mono text-slate-600">
                         {formatCurrency(rule.max_daily_fee)}
+                      </td>
+
+                      <td className="py-3.5 px-4 text-right font-mono text-slate-600">
+                        {rule.daily_booking_fee == null
+                          ? <span className="text-rose-600">Chưa cấu hình</span>
+                          : formatCurrency(rule.daily_booking_fee)}
                       </td>
 
                       <td className="py-3.5 px-4 text-right">
@@ -551,7 +561,7 @@ export default function PricingPage() {
 
             <form onSubmit={handleSubmit} className="p-6 space-y-4">
               <p className="text-xs text-slate-500">
-                Biểu phí áp dụng giờ đầu, các giờ tiếp theo và mức trần theo ngày.
+                Giá vãng lai theo giờ/ngày và giá đặt trước theo ngày được cấu hình riêng.
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -633,6 +643,21 @@ export default function PricingPage() {
                   min="0"
                   step="1000"
                   value={formData.max_daily_fee}
+                  onChange={handleChange}
+                  className="w-full h-9 px-3 text-xs font-mono bg-white border border-slate-200 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  Giá đặt trước mỗi ngày (VNĐ)
+                </label>
+                <input
+                  type="number"
+                  name="daily_booking_fee"
+                  required
+                  min="0"
+                  step="1000"
+                  value={formData.daily_booking_fee}
                   onChange={handleChange}
                   className="w-full h-9 px-3 text-xs font-mono bg-white border border-slate-200 rounded-lg"
                 />

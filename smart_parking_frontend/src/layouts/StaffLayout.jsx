@@ -11,6 +11,7 @@ import {
   Menu,
   X,
   CarFront,
+  CalendarDays,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuthStore } from '../stores/useAuthStore';
@@ -31,6 +32,11 @@ const NAV_ITEMS = [
     path: '/staff/sessions',
     label: 'Phiên đang gửi',
     icon: Car,
+  },
+  {
+    path: '/staff/bookings',
+    label: 'Đặt chỗ trong ngày',
+    icon: CalendarDays,
   },
   {
     path: '/staff/access-logs',

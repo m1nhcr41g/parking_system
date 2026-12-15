@@ -7,6 +7,10 @@ export const adminApi = {
   getAllPayments: (params) => axiosClient.get('/admin/reports/payments', { params }),
   getPaymentDetail: (id) => axiosClient.get(`/admin/reports/payments/${id}`),
   refundPayment: (id) => axiosClient.put(`/admin/reports/payments/${id}/refund`),
+  getBookings: (params = {}) => axiosClient.get('/admin/reports/bookings', { params }),
+  getSubscriptions: (params = {}) => axiosClient.get('/admin/reports/subscriptions', { params }),
+  cancelBooking: (id) => axiosClient.put(`/admin/reports/bookings/${id}/cancel`),
+  cancelSubscription: (id) => axiosClient.put(`/admin/reports/subscriptions/${id}/cancel`),
 
   getParkingLots: () => axiosClient.get('/admin/parking-lots'),
   createParkingLot: (data) => axiosClient.post('/admin/parking-lots', data),
@@ -17,6 +21,8 @@ export const adminApi = {
   createParkingArea: (data) => axiosClient.post('/admin/parking-areas', data),
   updateParkingArea: (id, data) => axiosClient.put(`/admin/parking-areas/${id}`, data),
   deleteParkingArea: (id) => axiosClient.delete(`/admin/parking-areas/${id}`),
+  saveParkingAreaLayout: (id, data) =>
+    axiosClient.put(`/admin/parking-areas/${id}/layout`, data),
 
   getSlotsByLot: (lotId, params) =>
     axiosClient.get(`/admin/parking-lots/${lotId}/slots`, { params }),

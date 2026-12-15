@@ -32,6 +32,7 @@ import StaffVehiclesPage from './pages/staff/StaffVehiclesPage';
 import StaffSessionsPage from './pages/staff/StaffSessionsPage';
 import StaffAccessLogsPage from './pages/staff/StaffAccessLogsPage';
 import IncidentQueuePage from './pages/staff/IncidentQueuePage';
+import BookingOperationsPage from './pages/BookingOperationsPage';
 
 function App() {
   return (
@@ -74,6 +75,7 @@ function App() {
             <Route path="gate" element={<StaffGatePage />} />
             <Route path="vehicles" element={<StaffVehiclesPage />} />
             <Route path="sessions" element={<StaffSessionsPage />} />
+            <Route path="bookings" element={<BookingOperationsPage staff />} />
             <Route path="access-logs" element={<StaffAccessLogsPage />} />
             <Route path="incidents" element={<IncidentQueuePage />} />
             <Route path="parking" element={<ParkingManagementPage />} />
@@ -94,6 +96,7 @@ function App() {
               <Route path="vehicles" element={<AdminVehiclesPage />} />
               <Route path="credentials" element={<AdminCredentialsPage />} />
               <Route path="payments" element={<PaymentsPage />} />
+              <Route path="bookings" element={<BookingOperationsPage />} />
               <Route path="users" element={<Navigate to="/admin/customers" replace />} />
             </Route>
           </Route>

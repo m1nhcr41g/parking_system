@@ -22,7 +22,9 @@ async function checkIn(req, res) {
       CREDENTIAL_INVALID: 403,
       SMARTPASS_INACTIVE: 403,
       SESSION_ALREADY_ACTIVE: 409,
-      NO_AVAILABLE_SLOT: 409
+      NO_AVAILABLE_SLOT: 409,
+      RESERVATION_REQUIRED: 409,
+      RESERVED_SLOT_OCCUPIED: 409
     };
 
     return res.status(statusCodes[error.code] || 500).json({

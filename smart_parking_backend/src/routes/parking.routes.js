@@ -16,6 +16,7 @@ router.delete('/parking-lots/:id', parkingController.deleteParkingLot);
 router.post('/parking-areas', parkingController.createParkingArea);
 router.get('/parking-areas', parkingController.getAreasByLotId);
 router.get('/parking-lots/:lotId/areas', parkingController.getAreasByLotId);
+router.put('/parking-areas/:id/layout', parkingController.saveParkingAreaLayout);
 router.put('/parking-areas/:id', parkingController.updateParkingArea);
 router.delete('/parking-areas/:id', parkingController.deleteParkingArea);
 

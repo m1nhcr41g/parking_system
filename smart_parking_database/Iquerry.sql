@@ -121,18 +121,36 @@ CREATE TABLE parking_areas (
     name NVARCHAR(50) NOT NULL,
     capacity INT NOT NULL,
     vehicle_type VARCHAR(20) NOT NULL CHECK (vehicle_type IN ('CAR', 'MOTORBIKE', 'BICYCLE')),
+    layout_columns INT NOT NULL CONSTRAINT DF_parking_areas_layout_columns DEFAULT 12,
+    layout_rows INT NOT NULL CONSTRAINT DF_parking_areas_layout_rows DEFAULT 8,
     FOREIGN KEY (parking_lot_id) REFERENCES parking_lots(id) ON DELETE CASCADE
 );
+
+IF COL_LENGTH('dbo.parking_areas', 'layout_columns') IS NULL
+    ALTER TABLE dbo.parking_areas ADD layout_columns INT NOT NULL
+        CONSTRAINT DF_parking_areas_layout_columns DEFAULT 12;
+
+IF COL_LENGTH('dbo.parking_areas', 'layout_rows') IS NULL
+    ALTER TABLE dbo.parking_areas ADD layout_rows INT NOT NULL
+        CONSTRAINT DF_parking_areas_layout_rows DEFAULT 8;
 
 IF OBJECT_ID('dbo.parking_slots', 'U') IS NULL
 CREATE TABLE parking_slots (
     id VARCHAR(36) PRIMARY KEY DEFAULT NEWID(),
     parking_area_id VARCHAR(36) NOT NULL,
     code VARCHAR(20) NOT NULL,
+    layout_x INT NULL,
+    layout_y INT NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'AVAILABLE' CHECK (status IN ('AVAILABLE', 'OCCUPIED', 'RESERVED', 'MAINTENANCE', 'DISABLED')),
     CONSTRAINT UQ_Area_SlotCode UNIQUE (parking_area_id, code),
     FOREIGN KEY (parking_area_id) REFERENCES parking_areas(id) ON DELETE CASCADE
 );
+
+IF COL_LENGTH('dbo.parking_slots', 'layout_x') IS NULL
+    ALTER TABLE dbo.parking_slots ADD layout_x INT NULL;
+
+IF COL_LENGTH('dbo.parking_slots', 'layout_y') IS NULL
+    ALTER TABLE dbo.parking_slots ADD layout_y INT NULL;
 
 IF OBJECT_ID('dbo.pricing_rules', 'U') IS NULL
 CREATE TABLE pricing_rules (
@@ -142,8 +160,12 @@ CREATE TABLE pricing_rules (
     first_hour_fee DECIMAL(10,2) NOT NULL,
     next_hour_fee DECIMAL(10,2) NOT NULL,
     max_daily_fee DECIMAL(10,2) NOT NULL,
+    daily_booking_fee DECIMAL(10,2) NULL,
     FOREIGN KEY (parking_lot_id) REFERENCES parking_lots(id) ON DELETE CASCADE
 );
+
+IF COL_LENGTH('dbo.pricing_rules', 'daily_booking_fee') IS NULL
+    ALTER TABLE dbo.pricing_rules ADD daily_booking_fee DECIMAL(10,2) NULL;
 
 IF OBJECT_ID('dbo.bookings', 'U') IS NULL
 CREATE TABLE bookings (
@@ -184,11 +206,21 @@ CREATE TABLE service_subscriptions (
     end_date DATETIME2 NOT NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'ACTIVE', 'SUSPENDED', 'CANCELLED', 'EXPIRED')),
     auto_renew BIT NOT NULL DEFAULT 0,
+    slot_id VARCHAR(36) NULL,
     created_at DATETIME2 NOT NULL DEFAULT GETDATE(),
     FOREIGN KEY (user_id) REFERENCES users(id),
     FOREIGN KEY (vehicle_id) REFERENCES vehicles(id),
-    FOREIGN KEY (plan_id) REFERENCES subscription_plans(id)
+    FOREIGN KEY (plan_id) REFERENCES subscription_plans(id),
+    FOREIGN KEY (slot_id) REFERENCES parking_slots(id)
 );
+
+IF COL_LENGTH('dbo.service_subscriptions', 'slot_id') IS NULL
+    ALTER TABLE dbo.service_subscriptions ADD slot_id VARCHAR(36) NULL;
+
+IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = 'FK_service_subscriptions_parking_slots')
+    ALTER TABLE dbo.service_subscriptions
+    ADD CONSTRAINT FK_service_subscriptions_parking_slots
+    FOREIGN KEY (slot_id) REFERENCES parking_slots(id);
 
 IF COL_LENGTH('dbo.service_subscriptions', 'auto_renew') IS NULL
 BEGIN
@@ -209,10 +241,28 @@ CREATE TABLE parking_sessions (
     total_fee DECIMAL(10,2) NOT NULL DEFAULT 0.00,
     access_method VARCHAR(20) NOT NULL DEFAULT 'LICENSE_PLATE' CHECK (access_method IN ('LICENSE_PLATE', 'QR_CODE', 'BARCODE', 'MANUAL_ENTRY')),
     status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'COMPLETED', 'CANCELLED')),
+    booking_id VARCHAR(36) NULL,
+    subscription_id VARCHAR(36) NULL,
     FOREIGN KEY (parking_lot_id) REFERENCES parking_lots(id),
     FOREIGN KEY (slot_id) REFERENCES parking_slots(id),
-    FOREIGN KEY (vehicle_id) REFERENCES vehicles(id)
+    FOREIGN KEY (vehicle_id) REFERENCES vehicles(id),
+    FOREIGN KEY (booking_id) REFERENCES bookings(id),
+    FOREIGN KEY (subscription_id) REFERENCES service_subscriptions(id)
 );
+
+IF COL_LENGTH('dbo.parking_sessions', 'booking_id') IS NULL
+    ALTER TABLE dbo.parking_sessions ADD booking_id VARCHAR(36) NULL;
+IF COL_LENGTH('dbo.parking_sessions', 'subscription_id') IS NULL
+    ALTER TABLE dbo.parking_sessions ADD subscription_id VARCHAR(36) NULL;
+
+IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = 'FK_parking_sessions_bookings')
+    ALTER TABLE dbo.parking_sessions
+    ADD CONSTRAINT FK_parking_sessions_bookings
+    FOREIGN KEY (booking_id) REFERENCES bookings(id);
+IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = 'FK_parking_sessions_subscriptions')
+    ALTER TABLE dbo.parking_sessions
+    ADD CONSTRAINT FK_parking_sessions_subscriptions
+    FOREIGN KEY (subscription_id) REFERENCES service_subscriptions(id);
 IF OBJECT_ID('dbo.access_logs', 'U') IS NULL
 CREATE TABLE access_logs (
     id VARCHAR(36) PRIMARY KEY DEFAULT NEWID(),
@@ -234,7 +284,7 @@ CREATE TABLE payments (
     status VARCHAR(20) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'PROCESSING', 'PAID', 'FAILED', 'REFUNDED', 'CANCELLED')),
     method VARCHAR(50) NOT NULL,
     booking_id VARCHAR(36) NULL UNIQUE,
-    subscription_id VARCHAR(36) NULL UNIQUE,
+    subscription_id VARCHAR(36) NULL,
     session_id VARCHAR(36) NULL UNIQUE,
     created_at DATETIME2 NOT NULL DEFAULT GETDATE(),
     FOREIGN KEY (user_id) REFERENCES users(id),
@@ -397,8 +447,10 @@ GO
 IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'UQ_Payments_BookingId')
     CREATE UNIQUE INDEX UQ_Payments_BookingId ON dbo.payments(booking_id) WHERE booking_id IS NOT NULL;
 
-IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'UQ_Payments_SubscriptionId')
-    CREATE UNIQUE INDEX UQ_Payments_SubscriptionId ON dbo.payments(subscription_id) WHERE subscription_id IS NOT NULL;
+IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UQ_Payments_SubscriptionId')
+    DROP INDEX UQ_Payments_SubscriptionId ON dbo.payments;
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Payments_SubscriptionId')
+    CREATE INDEX IX_Payments_SubscriptionId ON dbo.payments(subscription_id) WHERE subscription_id IS NOT NULL;
 
 IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'UQ_Payments_SessionId')
     CREATE UNIQUE INDEX UQ_Payments_SessionId ON dbo.payments(session_id) WHERE session_id IS NOT NULL;

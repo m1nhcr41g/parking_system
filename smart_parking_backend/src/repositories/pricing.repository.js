@@ -24,7 +24,8 @@ class PricingRepository {
         SELECT TOP 1
           first_hour_fee,
           next_hour_fee,
-          max_daily_fee
+          max_daily_fee,
+          daily_booking_fee
         FROM pricing_rules
         WHERE parking_lot_id = @parkingLotId
           AND vehicle_type = @vehicleType
@@ -32,7 +33,7 @@ class PricingRepository {
     return result.recordset[0] || null;
   }
 
-  async upsertPricingRule({ parkingLotId, vehicleType, firstHourFee, nextHourFee, maxDailyFee }) {
+  async upsertPricingRule({ parkingLotId, vehicleType, firstHourFee, nextHourFee, maxDailyFee, dailyBookingFee }) {
     const pool = await poolPromise;
     const query = `
       IF EXISTS (SELECT 1 FROM pricing_rules WHERE parking_lot_id = @parkingLotId AND vehicle_type = @vehicleType)
@@ -40,15 +41,16 @@ class PricingRepository {
         UPDATE pricing_rules
         SET first_hour_fee = @firstHourFee,
             next_hour_fee = @nextHourFee,
-            max_daily_fee = @maxDailyFee
+            max_daily_fee = @maxDailyFee,
+            daily_booking_fee = @dailyBookingFee
         OUTPUT INSERTED.*
         WHERE parking_lot_id = @parkingLotId AND vehicle_type = @vehicleType;
       END
       ELSE
       BEGIN
-        INSERT INTO pricing_rules (parking_lot_id, vehicle_type, first_hour_fee, next_hour_fee, max_daily_fee)
+        INSERT INTO pricing_rules (parking_lot_id, vehicle_type, first_hour_fee, next_hour_fee, max_daily_fee, daily_booking_fee)
         OUTPUT INSERTED.*
-        VALUES (@parkingLotId, @vehicleType, @firstHourFee, @nextHourFee, @maxDailyFee);
+        VALUES (@parkingLotId, @vehicleType, @firstHourFee, @nextHourFee, @maxDailyFee, @dailyBookingFee);
       END
     `;
     const result = await pool.request()
@@ -57,6 +59,7 @@ class PricingRepository {
       .input('firstHourFee', sql.Decimal(10, 2), firstHourFee)
       .input('nextHourFee', sql.Decimal(10, 2), nextHourFee)
       .input('maxDailyFee', sql.Decimal(10, 2), maxDailyFee ?? null)
+      .input('dailyBookingFee', sql.Decimal(10, 2), dailyBookingFee)
       .query(query);
     return result.recordset[0];
   }

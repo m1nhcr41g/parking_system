@@ -18,6 +18,73 @@ class ParkingRepository {
     return result.recordset[0];
   }
 
+  async saveParkingAreaLayout(areaId, { columns, rows, slots }) {
+    const pool = await poolPromise;
+    const transaction = new sql.Transaction(pool);
+    await transaction.begin();
+
+    try {
+      const areaResult = await new sql.Request(transaction)
+        .input('areaId', sql.VarChar(36), areaId)
+        .query(`
+          SELECT id
+          FROM parking_areas WITH (UPDLOCK, HOLDLOCK)
+          WHERE id = @areaId;
+        `);
+      if (!areaResult.recordset[0]) {
+        throw new Error('Không tìm thấy khu vực đỗ xe');
+      }
+
+      const currentSlotsResult = await new sql.Request(transaction)
+        .input('areaId', sql.VarChar(36), areaId)
+        .query(`
+          SELECT id
+          FROM parking_slots WITH (UPDLOCK, HOLDLOCK)
+          WHERE parking_area_id = @areaId;
+        `);
+      const currentIds = new Set(currentSlotsResult.recordset.map((slot) => slot.id));
+      if (
+        slots.length !== currentIds.size ||
+        slots.some((slot) => !currentIds.has(slot.id))
+      ) {
+        throw new Error('Danh sách ô đỗ đã thay đổi; hãy tải lại sơ đồ trước khi lưu');
+      }
+
+      await new sql.Request(transaction)
+        .input('areaId', sql.VarChar(36), areaId)
+        .input('columns', sql.Int, columns)
+        .input('rows', sql.Int, rows)
+        .query(`
+          UPDATE parking_areas
+          SET layout_columns = @columns, layout_rows = @rows
+          WHERE id = @areaId;
+        `);
+
+      for (const slot of slots) {
+        await new sql.Request(transaction)
+          .input('areaId', sql.VarChar(36), areaId)
+          .input('slotId', sql.VarChar(36), slot.id)
+          .input('x', sql.Int, slot.x)
+          .input('y', sql.Int, slot.y)
+          .query(`
+            UPDATE parking_slots
+            SET layout_x = @x, layout_y = @y
+            WHERE id = @slotId AND parking_area_id = @areaId;
+          `);
+      }
+
+      await transaction.commit();
+      return {
+        area_id: areaId,
+        layout_columns: columns,
+        layout_rows: rows,
+      };
+    } catch (error) {
+      await transaction.rollback();
+      throw error;
+    }
+  }
+
   async getAllParkingLots() {
     const pool = await poolPromise;
     const query = `SELECT * FROM parking_lots ORDER BY name ASC;`;
@@ -120,13 +187,32 @@ class ParkingRepository {
         s.id,
         s.parking_area_id,
         s.code,
+        s.layout_x,
+        s.layout_y,
+        a.layout_columns,
+        a.layout_rows,
         CASE
-          WHEN s.status = 'AVAILABLE' AND EXISTS (
-            SELECT 1
-            FROM bookings b
-            WHERE b.slot_id = s.id
-              AND b.status IN ('PENDING', 'CONFIRMED')
-              AND b.end_time > GETDATE()
+          WHEN s.status = 'AVAILABLE' AND (
+            EXISTS (
+              SELECT 1
+              FROM bookings b
+              WHERE b.slot_id = s.id
+                AND (
+                  b.status IN ('CONFIRMED', 'CHECKED_IN')
+                  OR (b.status = 'PENDING' AND b.created_at >= DATEADD(MINUTE, -15, GETDATE()))
+                )
+                AND b.end_time > GETDATE()
+            )
+            OR EXISTS (
+              SELECT 1
+              FROM service_subscriptions ss
+              WHERE ss.slot_id = s.id
+                AND (
+                  ss.status = 'ACTIVE'
+                  OR (ss.status = 'PENDING' AND ss.created_at >= DATEADD(MINUTE, -15, GETDATE()))
+                )
+                AND ss.end_date > GETDATE()
+            )
           ) THEN 'RESERVED'
           ELSE s.status
         END AS status,

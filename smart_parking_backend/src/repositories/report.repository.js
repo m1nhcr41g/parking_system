@@ -71,6 +71,42 @@ class ReportRepository {
         await transaction.begin();
 
         try {
+            const currentResult = await new sql.Request(transaction)
+                .input('paymentId', sql.VarChar(36), paymentId)
+                .query(`
+                    SELECT id, type, booking_id, subscription_id
+                    FROM payments WITH (UPDLOCK, HOLDLOCK)
+                    WHERE id = @paymentId AND status = 'PAID';
+                `);
+            const currentPayment = currentResult.recordset[0];
+            if (!currentPayment) {
+                await transaction.rollback();
+                return null;
+            }
+
+            if (currentPayment.booking_id) {
+                const bookingResult = await new sql.Request(transaction)
+                    .input('bookingId', sql.VarChar(36), currentPayment.booking_id)
+                    .query(`
+                        SELECT status FROM bookings WITH (UPDLOCK, HOLDLOCK)
+                        WHERE id = @bookingId;
+                    `);
+                if (['CHECKED_IN', 'COMPLETED'].includes(bookingResult.recordset[0]?.status)) {
+                    throw new Error('Không thể hoàn giao dịch đặt chỗ đã được sử dụng');
+                }
+            }
+            if (currentPayment.subscription_id) {
+                const subscriptionResult = await new sql.Request(transaction)
+                    .input('subscriptionId', sql.VarChar(36), currentPayment.subscription_id)
+                    .query(`
+                        SELECT status FROM service_subscriptions WITH (UPDLOCK, HOLDLOCK)
+                        WHERE id = @subscriptionId;
+                    `);
+                if (subscriptionResult.recordset[0]?.status === 'EXPIRED') {
+                    throw new Error('Không thể hoàn giao dịch thuê bao đã hết hạn');
+                }
+            }
+
             const updatePaymentReq = new sql.Request(transaction);
             const paymentResult = await updatePaymentReq
                 .input('paymentId', sql.VarChar(36), paymentId)
@@ -85,6 +121,23 @@ class ReportRepository {
             if (!refunded) {
                 await transaction.rollback();
                 return null;
+            }
+
+            if (refunded.booking_id) {
+                await new sql.Request(transaction)
+                    .input('bookingId', sql.VarChar(36), refunded.booking_id)
+                    .query(`
+                        UPDATE bookings SET status = 'CANCELLED'
+                        WHERE id = @bookingId AND status IN ('PENDING', 'CONFIRMED');
+                    `);
+            }
+            if (refunded.subscription_id) {
+                await new sql.Request(transaction)
+                    .input('subscriptionId', sql.VarChar(36), refunded.subscription_id)
+                    .query(`
+                        UPDATE service_subscriptions SET status = 'CANCELLED'
+                        WHERE id = @subscriptionId AND status IN ('PENDING', 'ACTIVE');
+                    `);
             }
 
             if (refunded.user_id && Number(refunded.amount) > 0) {

@@ -40,6 +40,12 @@ const SLOT_STATUS_STYLE = {
     dot: 'bg-rose-500',
     text: 'text-rose-700',
   },
+  DISABLED: {
+    label: 'Ngừng hoạt động',
+    card: 'bg-slate-100 border-slate-300',
+    dot: 'bg-slate-400',
+    text: 'text-slate-600',
+  },
 };
 
 const getErrorMessage = (error, fallback) =>
@@ -51,6 +57,28 @@ const formatCurrency = (amount) =>
   new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(
     Number(amount || 0)
   );
+
+const positionAreaSlots = (areaSlots, columns) => {
+  const occupied = new Set();
+  const positions = new Map();
+  let nextIndex = 0;
+  areaSlots.forEach((slot) => {
+    let x = Number.isInteger(Number(slot.layout_x)) ? Number(slot.layout_x) : -1;
+    let y = Number.isInteger(Number(slot.layout_y)) ? Number(slot.layout_y) : -1;
+    let key = `${x}:${y}`;
+    if (x < 0 || x >= columns || y < 0 || occupied.has(key)) {
+      do {
+        x = nextIndex % columns;
+        y = Math.floor(nextIndex / columns);
+        nextIndex += 1;
+        key = `${x}:${y}`;
+      } while (occupied.has(key));
+    }
+    occupied.add(key);
+    positions.set(String(slot.id || slot.slot_id), { x, y });
+  });
+  return positions;
+};
 
 export default function AdminDashboardPage() {
   const [loadingMetrics, setLoadingMetrics] = useState(true);
@@ -70,6 +98,40 @@ export default function AdminDashboardPage() {
   const [selectedLotId, setSelectedLotId] = useState('');
   const [slots, setSlots] = useState([]);
   const [updatingSlotId, setUpdatingSlotId] = useState(null);
+  const slotGroups = useMemo(() => {
+    const groups = new Map();
+    slots.forEach((slot) => {
+      const areaId = String(slot.parking_area_id || slot.area_id || 'default');
+      if (!groups.has(areaId)) groups.set(areaId, []);
+      groups.get(areaId).push(slot);
+    });
+    return Array.from(groups.entries()).map(([areaId, areaSlots]) => {
+      const columns = Math.min(
+        24,
+        Math.max(4, Number(areaSlots[0]?.layout_columns) || 12)
+      );
+      const positions = positionAreaSlots(areaSlots, columns);
+      const rows = Math.max(
+        Number(areaSlots[0]?.layout_rows) || 8,
+        ...Array.from(positions.values(), (position) => position.y + 1),
+        4
+      );
+      const slotsByPosition = new Map(
+        areaSlots.map((slot) => {
+          const position = positions.get(String(slot.id || slot.slot_id));
+          return [`${position.x}:${position.y}`, slot];
+        })
+      );
+      return {
+        areaId,
+        areaName: areaSlots[0]?.area_name || 'Khu vực',
+        areaSlots,
+        columns,
+        rows,
+        slotsByPosition,
+      };
+    });
+  }, [slots]);
 
   const fetchDashboardData = async () => {
     setLoadingMetrics(true);
@@ -399,52 +461,72 @@ export default function AdminDashboardPage() {
             Chưa có ô đỗ nào được cấu hình cho bãi này
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2.5">
-            {slots.map((slot) => {
-              const id = slot.id || slot.slot_id;
-              const status = (slot.status || 'AVAILABLE').toUpperCase();
-              const cfg = SLOT_STATUS_STYLE[status] || SLOT_STATUS_STYLE.AVAILABLE;
-              const canToggle =
-                status === 'AVAILABLE' || status === 'MAINTENANCE';
-
-              return (
-                <div
-                  key={id}
-                  className={`p-3 rounded-xl border transition-colors flex flex-col justify-between space-y-2.5 ${cfg.card}`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold font-mono text-slate-900">
-                      {slot.slot_code || slot.code}
-                    </span>
-
-                    {canToggle ? (
-                      <button
-                        type="button"
-                        onClick={() => handleToggleMaintenance(slot)}
-                        disabled={updatingSlotId === id}
-                        title={
-                          status === 'MAINTENANCE'
-                            ? 'Mở lại ô đỗ'
-                            : 'Khóa bảo trì'
-                        }
-                        className="p-1 text-slate-400 hover:text-amber-600 rounded cursor-pointer disabled:opacity-40"
-                      >
-                        <Wrench className="w-3 h-3" />
-                      </button>
-                    ) : (
-                      <CheckCircle2 className="w-3 h-3 text-slate-300" />
-                    )}
-                  </div>
-
-                  <span
-                    className={`inline-flex items-center gap-1.5 text-[10px] font-semibold ${cfg.text}`}
+          <div className="space-y-5">
+            {slotGroups.map((group) => (
+              <section key={group.areaId} className="space-y-2">
+                <h3 className="text-xs font-semibold text-slate-700">{group.areaName}</h3>
+                <div className="overflow-x-auto rounded-lg bg-slate-50 p-3">
+                  <div
+                    className="grid gap-2.5"
+                    style={{
+                      gridTemplateColumns: `repeat(${group.columns}, minmax(88px, 1fr))`,
+                      gridTemplateRows: `repeat(${group.rows}, minmax(82px, auto))`,
+                      minWidth: `${group.columns * 104}px`,
+                    }}
                   >
-                    <span className={`w-1.5 h-1.5 rounded-full ${cfg.dot}`} />
-                    {cfg.label}
-                  </span>
+                    {Array.from({ length: group.columns * group.rows }, (_, index) => {
+                      const x = index % group.columns;
+                      const y = Math.floor(index / group.columns);
+                      const slot = group.slotsByPosition.get(`${x}:${y}`);
+                      if (!slot) {
+                        return (
+                          <div
+                            key={`empty-${group.areaId}-${x}-${y}`}
+                            className="min-h-[82px] rounded-lg border border-dashed border-slate-300 bg-white/70"
+                            title={`Vị trí trống ${x + 1}, ${y + 1}`}
+                          />
+                        );
+                      }
+                      const id = slot.id || slot.slot_id;
+                      const status = (slot.status || 'AVAILABLE').toUpperCase();
+                      const cfg = SLOT_STATUS_STYLE[status] || SLOT_STATUS_STYLE.AVAILABLE;
+                      const canToggle =
+                        status === 'AVAILABLE' || status === 'MAINTENANCE';
+
+                      return (
+                        <div
+                          key={id}
+                          className={`p-3 rounded-xl border transition-colors flex flex-col justify-between space-y-2.5 ${cfg.card}`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold font-mono text-slate-900">
+                              {slot.slot_code || slot.code}
+                            </span>
+                            {canToggle ? (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleMaintenance(slot)}
+                                disabled={updatingSlotId === id}
+                                title={status === 'MAINTENANCE' ? 'Mở lại ô đỗ' : 'Khóa bảo trì'}
+                                className="p-1 text-slate-400 hover:text-amber-600 rounded cursor-pointer disabled:opacity-40"
+                              >
+                                <Wrench className="w-3 h-3" />
+                              </button>
+                            ) : (
+                              <CheckCircle2 className="w-3 h-3 text-slate-300" />
+                            )}
+                          </div>
+                          <span className={`inline-flex items-center gap-1.5 text-[10px] font-semibold ${cfg.text}`}>
+                            <span className={`w-1.5 h-1.5 rounded-full ${cfg.dot}`} />
+                            {cfg.label}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
-              );
-            })}
+              </section>
+            ))}
           </div>
         )}
       </div>
