@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { NavLink, Outlet, useNavigate, useLocation } from 'react-router';
 import {
   LayoutDashboard,
+  CalendarCheck,
   History,
   AlertTriangle,
   BarChart3,
@@ -27,6 +28,12 @@ const NAV_GROUPS = [
         path: '/admin/dashboard',
         label: 'Tổng quan & Sơ đồ bãi',
         icon: LayoutDashboard,
+      },
+      {
+        path: '/admin/bookings',
+        label: 'Quản lý Đặt chỗ',
+        icon: CalendarCheck,
+        adminOnly: true,
       },
       {
         path: '/admin/access-logs',

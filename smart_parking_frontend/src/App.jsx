@@ -25,6 +25,7 @@ import AdminCredentialsPage from './pages/admin/AdminCredentialsPage';
 import ParkingManagementPage from './pages/admin/ParkingManagementPage';
 import ReportsPage from './pages/admin/ReportsPage';
 import PaymentsPage from './pages/admin/PaymentsPage';
+import AdminBookingsPage from './pages/admin/AdminBookingsPage';
 
 import StaffLayout from './layouts/StaffLayout';
 import StaffGatePage from './pages/staff/StaffGatePage';
@@ -32,6 +33,7 @@ import StaffVehiclesPage from './pages/staff/StaffVehiclesPage';
 import StaffSessionsPage from './pages/staff/StaffSessionsPage';
 import StaffAccessLogsPage from './pages/staff/StaffAccessLogsPage';
 import IncidentQueuePage from './pages/staff/IncidentQueuePage';
+import StaffBookingsPage from './pages/staff/StaffBookingsPage';
 
 function App() {
   return (
@@ -72,6 +74,7 @@ function App() {
           <Route path="/staff" element={<StaffLayout />}>
             <Route index element={<Navigate to="gate" replace />} />
             <Route path="gate" element={<StaffGatePage />} />
+            <Route path="bookings" element={<StaffBookingsPage />} />
             <Route path="vehicles" element={<StaffVehiclesPage />} />
             <Route path="sessions" element={<StaffSessionsPage />} />
             <Route path="access-logs" element={<StaffAccessLogsPage />} />
@@ -87,6 +90,7 @@ function App() {
             <Route path="pricing" element={<PricingPage />} />
 
             <Route element={<ProtectedRoute allowedRoles={['ADMIN']} />}>
+              <Route path="bookings" element={<AdminBookingsPage />} />
               <Route path="reports" element={<ReportsPage />} />
               <Route path="access-logs" element={<AdminAccessLogsPage />} />
               <Route path="customers" element={<CustomerManagementPage />} />
