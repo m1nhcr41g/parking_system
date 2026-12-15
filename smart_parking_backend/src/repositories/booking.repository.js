@@ -36,7 +36,15 @@ class BookingRepository{
     return result.recordset;
     }
 
-    async createBooking({userId, vehicleId, slotId, startTime, endTime, paymentMethod}){
+    async createBooking({
+        userId,
+        vehicleId,
+        slotId,
+        startTime,
+        endTime,
+        durationDays,
+        paymentMethod,
+    }){
         const pool = await poolPromise;
         const transaction = new sql.Transaction(pool);
         let transactionStarted = false;
@@ -177,11 +185,10 @@ class BookingRepository{
             if (!pricing || pricing.daily_booking_fee == null) {
                 throw new Error('Bãi chưa cấu hình giá đặt trước theo ngày');
             }
-            const dayCount = Math.max(
-                1,
-                Math.round((endTime.getTime() - startTime.getTime()) / 86400000)
-            );
-            const estimatedFee = Number(pricing.daily_booking_fee) * dayCount;
+            if (!Number.isInteger(durationDays) || durationDays < 1) {
+                throw new Error('Số ngày đặt chỗ không hợp lệ');
+            }
+            const estimatedFee = Number(pricing.daily_booking_fee) * durationDays;
             if (!Number.isFinite(estimatedFee) || estimatedFee < 0) {
                 throw new Error('Giá đặt trước theo ngày không hợp lệ');
             }
@@ -407,6 +414,7 @@ class BookingRepository{
         v.type AS vehicle_type,
         ps.code AS slot_code,
         ps.status AS slot_status,
+        p.status AS payment_status,
         pa.id AS area_id,
         pa.name AS area_name,
         pl.id AS lot_id,
@@ -417,6 +425,7 @@ class BookingRepository{
       JOIN parking_slots ps ON b.slot_id = ps.id
       JOIN parking_areas pa ON ps.parking_area_id = pa.id
       JOIN parking_lots pl ON pa.parking_lot_id = pl.id
+      LEFT JOIN payments p ON p.booking_id = b.id
       WHERE ${conditions.join(' AND ')}
       ORDER BY b.start_time ASC, b.created_at DESC;
     `;
@@ -434,15 +443,21 @@ class BookingRepository{
       const bookingRes = await new sql.Request(transaction)
         .input('bookingId', sql.VarChar(36), bookingId)
         .query(`
-          SELECT id, start_time, end_time, status
-          FROM bookings WITH (UPDLOCK, HOLDLOCK)
-          WHERE id = @bookingId AND status IN ('PENDING', 'CONFIRMED')
+          SELECT b.id, b.start_time, b.end_time, b.status, p.status AS payment_status
+          FROM bookings b WITH (UPDLOCK, HOLDLOCK)
+          LEFT JOIN payments p ON p.booking_id = b.id
+          WHERE b.id = @bookingId AND b.status IN ('PENDING', 'CONFIRMED')
         `);
 
       const booking = bookingRes.recordset[0];
       if (!booking) {
         const err = new Error('Không tìm thấy đơn đặt chỗ hợp lệ để đổi ô');
         err.statusCode = 404;
+        throw err;
+      }
+      if (booking.payment_status !== 'PAID') {
+        const err = new Error('Chỉ được đổi ô cho đơn đặt chỗ đã thanh toán');
+        err.statusCode = 409;
         throw err;
       }
 
@@ -516,11 +531,13 @@ class BookingRepository{
             b.vehicle_id,
             b.slot_id,
             b.status,
+            p.status AS payment_status,
             ps.status AS slot_status,
             pa.parking_lot_id
           FROM bookings b WITH (UPDLOCK, HOLDLOCK)
           JOIN parking_slots ps WITH (UPDLOCK, HOLDLOCK) ON b.slot_id = ps.id
           JOIN parking_areas pa ON pa.id = ps.parking_area_id
+          LEFT JOIN payments p ON p.booking_id = b.id
           WHERE b.id = @bookingId
         `);
 
@@ -533,6 +550,11 @@ class BookingRepository{
       if (!['PENDING', 'CONFIRMED'].includes(booking.status)) {
         const err = new Error('Đơn đặt chỗ không ở trạng thái chờ nhận chỗ');
         err.statusCode = 400;
+        throw err;
+      }
+      if (booking.payment_status !== 'PAID') {
+        const err = new Error('Đơn đặt chỗ chưa được thanh toán');
+        err.statusCode = 409;
         throw err;
       }
       if (booking.slot_status === 'OCCUPIED') {

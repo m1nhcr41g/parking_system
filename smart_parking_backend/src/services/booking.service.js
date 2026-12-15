@@ -15,6 +15,20 @@ function validateDateRange(startTime, endTime) {
   return { startDate, endDate };
 }
 
+function countInclusiveCalendarDays(startDate, endDate) {
+  const startDay = Date.UTC(
+    startDate.getFullYear(),
+    startDate.getMonth(),
+    startDate.getDate()
+  );
+  const endDay = Date.UTC(
+    endDate.getFullYear(),
+    endDate.getMonth(),
+    endDate.getDate()
+  );
+  return Math.floor((endDay - startDay) / 86400000) + 1;
+}
+
 class BookingService {
   async getAvailableSlots(areaId, startTime, endTime) {
     if (!areaId || !startTime || !endTime) {
@@ -30,14 +44,14 @@ class BookingService {
       throw new Error('Thiếu thông tin đặt chỗ');
     }
     const { startDate, endDate } = validateDateRange(startTime, endTime);
+    const durationDays = countInclusiveCalendarDays(startDate, endDate);
+    if (durationDays < 1) {
+      throw new Error('Ngày trả chỗ phải cùng ngày hoặc sau ngày nhận chỗ');
+    }
+
     const paymentMethod = String(bookingData.paymentMethod || 'WALLET').toUpperCase();
     if (!['WALLET', 'PAYOS'].includes(paymentMethod)) {
       throw new Error('Phương thức thanh toán đặt chỗ không hợp lệ');
-    }
-
-    const durationDays = (endDate.getTime() - startDate.getTime()) / 86400000;
-    if (!Number.isInteger(durationDays)) {
-      throw new Error('Đặt chỗ chỉ được tính theo ngày trọn vẹn');
     }
 
     const booking = await bookingRepository.createBooking({
@@ -46,6 +60,7 @@ class BookingService {
       slotId,
       startTime: startDate,
       endTime: endDate,
+      durationDays,
       paymentMethod,
     });
 
@@ -58,6 +73,7 @@ class BookingService {
           paymentId: booking.payment_id,
           amount: booking.estimated_fee,
           description: `Dat cho ${booking.id.slice(0, 10)}`,
+          flow: 'booking',
         }
       );
       return { ...booking, payment_link: paymentLink };

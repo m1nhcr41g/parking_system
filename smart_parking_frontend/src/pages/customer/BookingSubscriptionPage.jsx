@@ -20,7 +20,7 @@ import { walletApi } from '../../api/wallet.api';
 
 const BOOKING_STATUS_CONFIG = {
   PENDING: {
-    label: 'Chờ nhận chỗ',
+    label: 'Chờ thanh toán',
     badge: 'bg-amber-50 text-amber-700 border-amber-200',
   },
   CONFIRMED: {
@@ -150,6 +150,7 @@ export default function BookingSubscriptionPage() {
     slot_id: '',
     start_date: getTodayDateInput(),
     duration_days: '1',
+    payment_method: 'WALLET',
   });
 
   const [subForm, setSubForm] = useState({
@@ -173,7 +174,9 @@ export default function BookingSubscriptionPage() {
 
       if (walletRes.status === 'fulfilled') {
         const raw = walletRes.value.data?.data || walletRes.value.data || {};
-        setWalletBalance(Number(raw.balance ?? raw.available_balance ?? 0));
+        setWalletBalance(
+          Number(raw.wallet_balance ?? raw.balance ?? raw.available_balance ?? 0)
+        );
       }
 
       if (vehicleRes.status === 'fulfilled') {
@@ -391,11 +394,11 @@ export default function BookingSubscriptionPage() {
 
   // Tính phí giữ chỗ theo Ngày (số ngày * đơn giá ngày)
   const estimatedBookingFee = useMemo(() => {
-    if (!selectedPricingRule) return null;
+    if (!selectedPricingRule || selectedPricingRule.daily_booking_fee == null) {
+      return null;
+    }
 
-    const dailyRate = Number(
-      selectedPricingRule.max_daily_fee ?? selectedPricingRule.first_hour_fee
-    );
+    const dailyRate = Number(selectedPricingRule.daily_booking_fee);
     if (!Number.isFinite(dailyRate) || dailyRate < 0) {
       return null;
     }
@@ -435,6 +438,18 @@ export default function BookingSubscriptionPage() {
       toast.error('Vui lòng chọn bãi đỗ, khu vực và vị trí còn trống');
       return;
     }
+    if (estimatedBookingFee === null) {
+      toast.error('Bãi chưa cấu hình đơn giá đặt chỗ theo ngày');
+      return;
+    }
+    if (bookingForm.payment_method === 'WALLET' && estimatedBookingFee > walletBalance) {
+      toast.error('Số dư ví SmartPay không đủ để thanh toán');
+      return;
+    }
+    if (bookingForm.payment_method === 'PAYOS' && estimatedBookingFee <= 0) {
+      toast.error('Số tiền đặt chỗ phải lớn hơn 0 để thanh toán qua payOS');
+      return;
+    }
 
     const range = buildDailyRange(bookingForm.start_date, bookingForm.duration_days);
     if (!range) {
@@ -444,16 +459,31 @@ export default function BookingSubscriptionPage() {
 
     setSubmitting(true);
     try {
-      await bookingApi.createBooking({
+      const response = await bookingApi.createBooking({
         vehicleId: bookingForm.vehicle_id,
         slotId: bookingForm.slot_id,
         startTime: toLocalSqlString(range.start),
         endTime: toLocalSqlString(range.end),
+        paymentMethod: bookingForm.payment_method,
       });
-      toast.success('Đặt giữ chỗ theo ngày thành công');
-      fetchAllData();
+      const booking = response.data?.data;
+      if (bookingForm.payment_method === 'PAYOS') {
+        const checkoutUrl = booking?.payment_link?.checkoutUrl;
+        if (!checkoutUrl) {
+          throw new Error('Không nhận được liên kết thanh toán payOS');
+        }
+        window.location.assign(checkoutUrl);
+        return;
+      }
+      if (booking?.payment_status !== 'PAID') {
+        throw new Error('Thanh toán chưa được xác nhận, vui lòng kiểm tra lại');
+      }
+      toast.success('Thanh toán và đặt giữ chỗ theo ngày thành công');
+      await fetchAllData();
     } catch (error) {
-      toast.error(error.response?.data?.message || 'Đặt chỗ thất bại');
+      toast.error(
+        error.response?.data?.message || error.message || 'Đặt chỗ thất bại'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -771,9 +801,44 @@ export default function BookingSubscriptionPage() {
                       ? pricingError ||
                         (pricingLoading
                           ? 'Đang tải biểu phí...'
-                          : 'Chưa có biểu phí')
+                          : 'Chưa cấu hình đơn giá đặt theo ngày')
                       : formatCurrency(estimatedBookingFee)}
                   </span>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    Phương thức thanh toán
+                  </label>
+                  <select
+                    value={bookingForm.payment_method}
+                    onChange={(e) =>
+                      setBookingForm((prev) => ({
+                        ...prev,
+                        payment_method: e.target.value,
+                      }))
+                    }
+                    className="w-full h-9 px-3 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
+                  >
+                    <option value="WALLET">Ví SmartPay</option>
+                    <option value="PAYOS">payOS</option>
+                  </select>
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Số dư ví SmartPay: {formatCurrency(walletBalance)}
+                  </p>
+                  {bookingForm.payment_method === 'WALLET' &&
+                    estimatedBookingFee !== null &&
+                    estimatedBookingFee > walletBalance && (
+                      <p className="mt-1 text-[11px] font-medium text-rose-600">
+                        Số dư ví không đủ. Hãy nạp tiền hoặc chọn payOS.
+                      </p>
+                    )}
+                  {bookingForm.payment_method === 'PAYOS' &&
+                    estimatedBookingFee !== null &&
+                    estimatedBookingFee <= 0 && (
+                      <p className="mt-1 text-[11px] font-medium text-rose-600">
+                        payOS yêu cầu số tiền thanh toán lớn hơn 0.
+                      </p>
+                    )}
                 </div>
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="text-slate-400">Chính sách</span>
@@ -785,11 +850,26 @@ export default function BookingSubscriptionPage() {
 
               <button
                 type="submit"
-                disabled={submitting || vehicles.length === 0 || slots.length === 0}
+                disabled={
+                  submitting ||
+                  vehicles.length === 0 ||
+                  slots.length === 0 ||
+                  loading ||
+                  pricingLoading ||
+                  estimatedBookingFee === null ||
+                  (bookingForm.payment_method === 'WALLET' &&
+                    estimatedBookingFee > walletBalance) ||
+                  (bookingForm.payment_method === 'PAYOS' &&
+                    estimatedBookingFee <= 0)
+                }
                 className="w-full h-10 bg-[#1D4ED8] hover:bg-blue-800 disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5"
               >
                 <Plus className="w-4 h-4" />
-                {submitting ? 'Đang xử lý đặt chỗ...' : 'Xác nhận đặt giữ chỗ'}
+                {submitting
+                  ? 'Đang xử lý đặt chỗ...'
+                  : bookingForm.payment_method === 'PAYOS'
+                    ? 'Thanh toán payOS và đặt chỗ'
+                    : 'Thanh toán và đặt giữ chỗ'}
               </button>
             </form>
           </div>

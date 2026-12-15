@@ -4,7 +4,7 @@ import { toast } from 'react-hot-toast';
 import { bookingApi } from '../../api/booking.api';
 
 const STATUS_BADGES = {
-  PENDING: { label: 'Chờ nhận chỗ', className: 'bg-amber-100 text-amber-800 border-amber-200' },
+  PENDING: { label: 'Chờ thanh toán', className: 'bg-amber-100 text-amber-800 border-amber-200' },
   CONFIRMED: { label: 'Đã xác nhận', className: 'bg-blue-100 text-blue-800 border-blue-200' },
   CHECKED_IN: { label: 'Đang đỗ', className: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
   COMPLETED: { label: 'Hoàn thành', className: 'bg-slate-100 text-slate-700 border-slate-200' },
@@ -153,7 +153,7 @@ export default function StaffBookingsPage() {
             className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
           >
             <option value="ALL">Tất cả trạng thái</option>
-            <option value="PENDING">Chờ nhận chỗ (PENDING)</option>
+            <option value="PENDING">Chờ thanh toán (PENDING)</option>
             <option value="CONFIRMED">Đã xác nhận (CONFIRMED)</option>
             <option value="CHECKED_IN">Đang đỗ (CHECKED_IN)</option>
             <option value="COMPLETED">Hoàn thành (COMPLETED)</option>
@@ -201,7 +201,8 @@ export default function StaffBookingsPage() {
                 bookings.map((item) => {
                   const badge = STATUS_BADGES[item.status] || { label: item.status, className: 'bg-gray-100 text-gray-700' };
                   const isWaiting = ['PENDING', 'CONFIRMED'].includes(item.status);
-                  const isSlotBlocked = isWaiting && item.slot_status === 'OCCUPIED';
+                  const canCheckIn = isWaiting && item.payment_status === 'PAID';
+                  const isSlotBlocked = canCheckIn && item.slot_status === 'OCCUPIED';
 
                   return (
                     <tr key={item.id} className="hover:bg-slate-50 transition-colors">
@@ -242,7 +243,7 @@ export default function StaffBookingsPage() {
                       </td>
 
                       <td className="py-3.5 px-4 text-right space-x-2">
-                        {isWaiting && (
+                        {isWaiting && canCheckIn && (
                           <>
                             <button
                               onClick={() => handleOpenReassign(item)}
@@ -260,6 +261,11 @@ export default function StaffBookingsPage() {
                               Nhận chỗ
                             </button>
                           </>
+                        )}
+                        {isWaiting && !canCheckIn && (
+                          <span className="text-xs font-medium text-amber-700">
+                            Chờ thanh toán
+                          </span>
                         )}
 
                         {item.status === 'CHECKED_IN' && (

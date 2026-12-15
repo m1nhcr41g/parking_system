@@ -171,18 +171,19 @@ const createPaymentLink = async (userId, { amount, description, orderCode }) => 
 
 const createPaymentLinkForPendingPayment = async (
   userId,
-  { paymentId, amount, description }
+  { paymentId, amount, description, flow }
 ) => {
   const orderCode = Number(
     `${Date.now()}${Math.floor(Math.random() * 100).toString().padStart(2, '0')}`
   );
   const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
+  const resultQuery = flow ? `?flow=${encodeURIComponent(flow)}` : '';
   const paymentData = {
     orderCode,
     amount: Number(amount),
     description: description || 'Thanh toan dich vu SmartParking',
-    cancelUrl: `${frontendUrl}/payment/cancel`,
-    returnUrl: `${frontendUrl}/payment/success`,
+    cancelUrl: `${frontendUrl}/payment/cancel${resultQuery}`,
+    returnUrl: `${frontendUrl}/payment/success${resultQuery}`,
   };
   const linkData =
     typeof payOS.createPaymentLink === 'function'
