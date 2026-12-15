@@ -3,13 +3,11 @@ import {
   BadgeCheck,
   CalendarClock,
   Car,
-  CheckCircle2,
   Clock,
   CreditCard,
   MapPin,
   Plus,
   RefreshCw,
-  ShieldCheck,
   Ticket,
   Wallet,
   XCircle,
@@ -28,6 +26,10 @@ const BOOKING_STATUS_CONFIG = {
   CONFIRMED: {
     label: 'Đã xác nhận',
     badge: 'bg-blue-50 text-blue-700 border-blue-200',
+  },
+  CHECKED_IN: {
+    label: 'Đang sử dụng',
+    badge: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   },
   ACTIVE: {
     label: 'Đang sử dụng',
@@ -59,9 +61,18 @@ const PLAN_DURATION_LABELS = {
   YEARLY: '1 năm',
 };
 
+// Xóa chữ 'Z' để trình duyệt đọc đúng giờ Việt Nam từ SQL Server mà không tự cộng thêm 7 tiếng
+const parseLocalDateTime = (value) => {
+  if (!value) return null;
+  const clean = String(value).replace('Z', '');
+  const d = new Date(clean);
+  return Number.isNaN(d.getTime()) ? null : d;
+};
+
 const formatDateTime = (value) => {
-  if (!value) return '—';
-  return new Date(value).toLocaleString('vi-VN', {
+  const d = parseLocalDateTime(value);
+  if (!d) return '—';
+  return d.toLocaleString('vi-VN', {
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
@@ -71,12 +82,19 @@ const formatDateTime = (value) => {
 };
 
 const formatDate = (value) => {
-  if (!value) return '—';
-  return new Date(value).toLocaleDateString('vi-VN', {
+  const d = parseLocalDateTime(value);
+  if (!d) return '—';
+  return d.toLocaleDateString('vi-VN', {
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
   });
+};
+
+// Format chuỗi YYYY-MM-DD HH:mm:ss giữ nguyên giờ Việt Nam khi gửi lên Backend
+const toLocalSqlString = (date) => {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:00`;
 };
 
 const getVehicleType = (vehicle) =>
@@ -87,11 +105,23 @@ const getVehicleType = (vehicle) =>
     ''
   ).toUpperCase();
 
-const getDefaultStartTime = () => {
+const getTodayDateInput = () => {
   const now = new Date();
-  now.setMinutes(now.getMinutes() + 30 - (now.getMinutes() % 15));
-  const offset = now.getTimezoneOffset() * 60000;
-  return new Date(now.getTime() - offset).toISOString().slice(0, 16);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+};
+
+// Tính khung thời gian chuẩn theo Ngày: Bắt đầu 07:00 ngày nhận -> Kết thúc 23:59 ngày trả
+const buildDailyRange = (startDateStr, durationDays) => {
+  if (!startDateStr) return null;
+  const [y, m, d] = startDateStr.split('-').map(Number);
+  if (!y || !m || !d) return null;
+
+  const days = Math.max(1, Number(durationDays || 1));
+  const start = new Date(y, m - 1, d, 7, 0, 0);
+  const end = new Date(y, m - 1, d + (days - 1), 23, 59, 0);
+
+  return { start, end, days };
 };
 
 export default function BookingSubscriptionPage() {
@@ -118,8 +148,8 @@ export default function BookingSubscriptionPage() {
     lot_id: '',
     area_id: '',
     slot_id: '',
-    start_time: getDefaultStartTime(),
-    duration_hours: '2',
+    start_date: getTodayDateInput(),
+    duration_days: '1',
   });
 
   const [subForm, setSubForm] = useState({
@@ -187,7 +217,11 @@ export default function BookingSubscriptionPage() {
       if (planRes.status === 'fulfilled') {
         const rawPlans = planRes.value.data?.data || planRes.value.data || [];
         const planList = Array.isArray(rawPlans)
-          ? rawPlans.filter((plan) => plan.status === 'ACTIVE')
+          ? rawPlans.filter(
+              (plan) =>
+                plan.status === 'ACTIVE' &&
+                (!plan.duration || plan.duration.toUpperCase() === 'MONTHLY')
+            )
           : [];
         setPlans(planList);
         if (planList.length > 0) {
@@ -309,23 +343,18 @@ export default function BookingSubscriptionPage() {
     const loadAvailableSlots = async () => {
       setSlots([]);
       setBookingForm((prev) => ({ ...prev, slot_id: '' }));
-      if (!bookingForm.area_id || !bookingForm.start_time || !bookingForm.duration_hours) {
+      if (!bookingForm.area_id || !bookingForm.start_date || !bookingForm.duration_days) {
         return;
       }
 
-      const startDate = new Date(bookingForm.start_time);
-      const endDate = new Date(
-        startDate.getTime() + Math.max(1, Number(bookingForm.duration_hours)) * 3600000
-      );
-      if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
-        return;
-      }
+      const range = buildDailyRange(bookingForm.start_date, bookingForm.duration_days);
+      if (!range) return;
 
       try {
         const res = await bookingApi.getAvailableSlots({
           areaId: bookingForm.area_id,
-          startTime: startDate.toISOString(),
-          endTime: endDate.toISOString(),
+          startTime: toLocalSqlString(range.start),
+          endTime: toLocalSqlString(range.end),
         });
         const rawSlots = res.data?.data || res.data || [];
         const availableList = Array.isArray(rawSlots)
@@ -355,37 +384,29 @@ export default function BookingSubscriptionPage() {
     };
   }, [
     bookingForm.area_id,
-    bookingForm.start_time,
-    bookingForm.duration_hours,
+    bookingForm.start_date,
+    bookingForm.duration_days,
     selectedBookingVehicle,
   ]);
 
+  // Tính phí giữ chỗ theo Ngày (số ngày * đơn giá ngày)
   const estimatedBookingFee = useMemo(() => {
     if (!selectedPricingRule) return null;
 
-    const firstHourFee = Number(selectedPricingRule.first_hour_fee);
-    const nextHourFee = Number(selectedPricingRule.next_hour_fee);
-    const maxDailyFee = Number(selectedPricingRule.max_daily_fee);
-    if (
-      !Number.isFinite(firstHourFee) ||
-      !Number.isFinite(nextHourFee) ||
-      !Number.isFinite(maxDailyFee) ||
-      firstHourFee < 0 ||
-      nextHourFee < 0 ||
-      maxDailyFee < 0
-    ) {
+    const dailyRate = Number(
+      selectedPricingRule.max_daily_fee ?? selectedPricingRule.first_hour_fee
+    );
+    if (!Number.isFinite(dailyRate) || dailyRate < 0) {
       return null;
     }
 
-    const hours = Math.max(
-      1,
-      Math.ceil(Number(bookingForm.duration_hours || 1))
-    );
-    const days = Math.max(1, Math.ceil(hours / 24));
-    const hourlyFee =
-      firstHourFee + Math.max(0, hours - 1) * nextHourFee;
-    return Math.min(hourlyFee, days * maxDailyFee);
-  }, [selectedPricingRule, bookingForm.duration_hours]);
+    const days = Math.max(1, Number(bookingForm.duration_days || 1));
+    return days * dailyRate;
+  }, [selectedPricingRule, bookingForm.duration_days]);
+
+  const bookingDatePreview = useMemo(() => {
+    return buildDailyRange(bookingForm.start_date, bookingForm.duration_days);
+  }, [bookingForm.start_date, bookingForm.duration_days]);
 
   const filteredPlans = useMemo(() => {
     if (!selectedSubVehicle) return [];
@@ -415,19 +436,21 @@ export default function BookingSubscriptionPage() {
       return;
     }
 
-    const startDate = new Date(bookingForm.start_time);
-    const hours = Math.max(1, Number(bookingForm.duration_hours || 1));
-    const endDate = new Date(startDate.getTime() + hours * 3600000);
+    const range = buildDailyRange(bookingForm.start_date, bookingForm.duration_days);
+    if (!range) {
+      toast.error('Ngày nhận chỗ không hợp lệ');
+      return;
+    }
 
     setSubmitting(true);
     try {
       await bookingApi.createBooking({
         vehicleId: bookingForm.vehicle_id,
         slotId: bookingForm.slot_id,
-        startTime: startDate.toISOString(),
-        endTime: endDate.toISOString(),
+        startTime: toLocalSqlString(range.start),
+        endTime: toLocalSqlString(range.end),
       });
-      toast.success('Đặt chỗ trước thành công');
+      toast.success('Đặt giữ chỗ theo ngày thành công');
       fetchAllData();
     } catch (error) {
       toast.error(error.response?.data?.message || 'Đặt chỗ thất bại');
@@ -491,10 +514,10 @@ export default function BookingSubscriptionPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-xl font-bold tracking-tight text-slate-900">
-            Đặt chỗ trước & Gói vé tháng
+            Đặt chỗ theo Ngày & Gói vé tháng
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Giữ chỗ đỗ theo khung giờ hoặc đăng ký gói thuê bao tháng thanh toán qua ví SmartPay
+            Giữ cố định vị trí ô đỗ theo ngày hoặc đăng ký gói vé tháng thanh toán qua ví SmartPay
           </p>
         </div>
 
@@ -529,7 +552,7 @@ export default function BookingSubscriptionPage() {
           }`}
         >
           <CalendarClock className="w-4 h-4 text-[#1D4ED8]" />
-          Đặt chỗ trước theo giờ
+          Đặt chỗ giữ ô theo Ngày
         </button>
         <button
           type="button"
@@ -541,7 +564,7 @@ export default function BookingSubscriptionPage() {
           }`}
         >
           <Ticket className="w-4 h-4 text-[#1D4ED8]" />
-          Gói vé tháng & Thuê bao
+          Gói vé tháng cố định
         </button>
       </div>
 
@@ -563,7 +586,7 @@ export default function BookingSubscriptionPage() {
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
           <div className="bg-white border border-slate-200/80 rounded-xl p-6">
             <h2 className="text-sm font-bold text-slate-900 pb-4 border-b border-slate-100">
-              Tạo lịch đặt chỗ mới
+              Đặt giữ chỗ theo ngày
             </h2>
 
             <form onSubmit={handleCreateBooking} className="space-y-4 mt-4">
@@ -659,7 +682,7 @@ export default function BookingSubscriptionPage() {
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="text-xs font-medium text-slate-700">
-                    Vị trí ô đỗ còn trống
+                    Vị trí ô đỗ cố định còn trống
                   </label>
                   <span className="text-[11px] font-mono text-emerald-600">
                     {slots.length} ô trống
@@ -684,7 +707,7 @@ export default function BookingSubscriptionPage() {
                       const id = slot.id || slot.slot_id;
                       return (
                         <option key={id} value={id}>
-                          {slot.slot_code || slot.code} - {slot.zone || slot.floor || 'Khu A'}
+                          {slot.slot_code || slot.code} - {slot.zone || slot.floor || 'Ô cố định'}
                         </option>
                       );
                     })
@@ -695,14 +718,15 @@ export default function BookingSubscriptionPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                    Thời gian vào dự kiến
+                    Ngày nhận chỗ
                   </label>
                   <input
-                    type="datetime-local"
+                    type="date"
                     required
-                    value={bookingForm.start_time}
+                    min={getTodayDateInput()}
+                    value={bookingForm.start_date}
                     onChange={(e) =>
-                      setBookingForm((prev) => ({ ...prev, start_time: e.target.value }))
+                      setBookingForm((prev) => ({ ...prev, start_date: e.target.value }))
                     }
                     className="w-full h-9 px-2.5 text-xs font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
                   />
@@ -710,21 +734,21 @@ export default function BookingSubscriptionPage() {
 
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                    Thời lượng gửi (giờ)
+                    Số ngày giữ chỗ
                   </label>
                   <select
-                    value={bookingForm.duration_hours}
+                    value={bookingForm.duration_days}
                     onChange={(e) =>
                       setBookingForm((prev) => ({
                         ...prev,
-                        duration_hours: e.target.value,
+                        duration_days: e.target.value,
                       }))
                     }
                     className="w-full h-9 px-3 text-xs font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
                   >
-                    {[1, 2, 3, 4, 6, 8, 12, 24].map((h) => (
-                      <option key={h} value={h}>
-                        {h} giờ
+                    {[1, 2, 3, 5, 7, 14].map((d) => (
+                      <option key={d} value={d}>
+                        {d} ngày
                       </option>
                     ))}
                   </select>
@@ -732,8 +756,16 @@ export default function BookingSubscriptionPage() {
               </div>
 
               <div className="p-3.5 bg-slate-50 border border-slate-200/80 rounded-xl space-y-2 text-xs">
+                {bookingDatePreview && (
+                  <div className="flex items-center justify-between text-[11px] pb-1.5 border-b border-slate-200/70">
+                    <span className="text-slate-500">Hiệu lực giữ ô</span>
+                    <span className="font-mono font-medium text-slate-700">
+                      {formatDate(bookingDatePreview.start)} → {formatDate(bookingDatePreview.end)}
+                    </span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500">Phí gửi xe dự kiến</span>
+                  <span className="text-slate-500">Phí giữ chỗ theo ngày</span>
                   <span className="font-mono font-bold text-slate-900">
                     {estimatedBookingFee === null
                       ? pricingError ||
@@ -744,9 +776,9 @@ export default function BookingSubscriptionPage() {
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-slate-400">Thanh toán</span>
+                  <span className="text-slate-400">Chính sách</span>
                   <span className="font-medium text-slate-600">
-                    Chưa thu phí khi đặt chỗ
+                    Giữ cố định ô đỗ trong suốt ngày đặt
                   </span>
                 </div>
               </div>
@@ -757,7 +789,7 @@ export default function BookingSubscriptionPage() {
                 className="w-full h-10 bg-[#1D4ED8] hover:bg-blue-800 disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5"
               >
                 <Plus className="w-4 h-4" />
-                {submitting ? 'Đang xử lý đặt chỗ...' : 'Xác nhận đặt chỗ'}
+                {submitting ? 'Đang xử lý đặt chỗ...' : 'Xác nhận đặt giữ chỗ'}
               </button>
             </form>
           </div>
@@ -765,9 +797,9 @@ export default function BookingSubscriptionPage() {
           <div className="xl:col-span-2 bg-white border border-slate-200/80 rounded-xl overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
               <div>
-                <h2 className="text-sm font-bold text-slate-900">Danh sách lịch đặt chỗ của tôi</h2>
+                <h2 className="text-sm font-bold text-slate-900">Danh sách lịch đặt chỗ theo ngày của tôi</h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Hệ thống tự động giải phóng chỗ nếu quá giờ nhận chỗ quy định
+                  Vị trí ô đỗ được khóa riêng cho xe của bạn trong suốt thời gian đăng ký
                 </p>
               </div>
               <span className="text-xs font-mono bg-slate-100 text-slate-700 px-2.5 py-1 rounded-md">
@@ -781,8 +813,8 @@ export default function BookingSubscriptionPage() {
                   <tr className="border-b border-slate-200/80 bg-slate-50/70 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                     <th className="py-3 px-6">Mã / Biển số</th>
                     <th className="py-3 px-4">Bãi đỗ & Vị trí</th>
-                    <th className="py-3 px-4">Thời gian đặt</th>
-                    <th className="py-3 px-4 text-right">Phí dự kiến</th>
+                    <th className="py-3 px-4">Thời hạn giữ chỗ</th>
+                    <th className="py-3 px-4 text-right">Phí giữ chỗ</th>
                     <th className="py-3 px-4 text-center">Trạng thái</th>
                     <th className="py-3 px-6 text-right">Thao tác</th>
                   </tr>
@@ -911,7 +943,7 @@ export default function BookingSubscriptionPage() {
                 {filteredPlans.length === 0 ? (
                   <div className="p-3 border border-dashed border-slate-200 rounded-lg text-xs text-slate-400 text-center">
                     {selectedSubVehicle
-                      ? 'Chưa có gói đang mở bán cho loại phương tiện này'
+                      ? 'Chưa có gói vé tháng đang mở bán cho loại phương tiện này'
                       : 'Vui lòng chọn phương tiện để xem các gói phù hợp'}
                   </div>
                 ) : (
@@ -935,7 +967,7 @@ export default function BookingSubscriptionPage() {
                               {plan.name || plan.plan_name || 'Gói vé tháng tiêu chuẩn'}
                             </p>
                             <p className="text-[11px] text-slate-500 mt-0.5">
-                              Thời hạn {PLAN_DURATION_LABELS[plan.duration] || plan.duration}
+                              Thời hạn {PLAN_DURATION_LABELS[plan.duration] || '1 tháng'}
                             </p>
                           </div>
                           <span className="text-xs font-bold font-mono text-[#1D4ED8]">
@@ -979,7 +1011,7 @@ export default function BookingSubscriptionPage() {
                 <div>
                   <h2 className="text-sm font-bold text-slate-900">Thẻ vé tháng đang sở hữu</h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Xe có vé tháng còn hạn được miễn phí qua cổng tự động
+                    Xe có vé tháng còn hạn được giữ vị trí cố định và miễn phí qua cổng tự động
                   </p>
                 </div>
                 <span className="text-xs font-mono bg-slate-100 text-slate-700 px-2.5 py-1 rounded-md">

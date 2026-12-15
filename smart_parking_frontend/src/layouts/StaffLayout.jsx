@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { NavLink, Outlet, useNavigate, useLocation } from 'react-router';
 import {
   ScanLine,
+  CalendarCheck,
   FileCheck2,
   Car,
   History,
@@ -21,6 +22,11 @@ const NAV_ITEMS = [
     path: '/staff/gate',
     label: 'Trạm kiểm soát Ra/Vào',
     icon: ScanLine,
+  },
+  {
+    path: '/staff/bookings',
+    label: 'Quản lý đặt chỗ',
+    icon: CalendarCheck,
   },
   {
     path: '/staff/vehicles',

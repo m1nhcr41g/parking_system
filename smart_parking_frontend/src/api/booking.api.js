@@ -1,6 +1,7 @@
 import axiosClient from './axiosClient';
 
 export const bookingApi = {
+  // --- GIỮ NGUYÊN TOÀN BỘ API CŨ CỦA CUSTOMER ---
   getAvailableLots: () => axiosClient.get('/customer/parking/lots'),
   getAreasByLot: (lotId) =>
     axiosClient.get(`/customer/parking/lots/${lotId}/areas`),
@@ -32,4 +33,15 @@ export const bookingApi = {
     }),
   renewSubscription: (id) =>
     axiosClient.post(`/customer/subscriptions/${id}/renew`),
+
+  getAllBookings: (params) =>
+    axiosClient.get('/customer/bookings/manage', { params }),
+  reassignSlot: (id, newSlotId) =>
+    axiosClient.patch(`/customer/bookings/manage/${id}/reassign-slot`, { newSlotId }),
+  checkInBooking: (id) =>
+    axiosClient.post(`/customer/bookings/manage/${id}/check-in`),
+  checkOutBooking: (id, paymentMethod = 'CASH') =>
+    axiosClient.post(`/customer/bookings/manage/${id}/check-out`, { paymentMethod }),
+  adminCancelBooking: (id) =>
+    axiosClient.put(`/customer/bookings/manage/${id}/admin-cancel`),
 };
