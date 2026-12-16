@@ -70,8 +70,8 @@ function getStatusStyle(status) {
 
 function formatDate(value) {
     if (!value) return 'Không thời hạn';
-
-    const date = new Date(value);
+    const clean = String(value).replace('Z', '');
+    const date = new Date(clean);
 
     if (Number.isNaN(date.getTime())) return '—';
 
@@ -83,6 +83,8 @@ function formatDate(value) {
         year: 'numeric',
     });
 }
+
+
 
 export default function AdminCredentialsPage() {
     const [credentials, setCredentials] = useState([]);

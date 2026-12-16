@@ -29,7 +29,10 @@ const formatCurrency = (amount) =>
 
 const formatDateTime = (value) => {
   if (!value) return '—';
-  return new Date(value).toLocaleString('vi-VN', {
+  const clean = String(value).replace('Z', '');
+  const d = new Date(clean);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString('vi-VN', {
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',

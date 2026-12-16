@@ -764,9 +764,15 @@ async function manualCheckOut({ staffId, sessionId, paymentMethod }) {
     if (session.status !== "ACTIVE") {
       throw new Error("SESSION_NOT_ACTIVE");
     }
-    if (!session.plate_number) throw new Error("PLATE_NUMBER_NOT_FOUND");
     if (!session.vehicle_type) {
       throw new Error("VEHICLE_TYPE_UNKNOWN");
+    }
+    const resolvedPlate =
+      session.plate_number ||
+      (session.vehicle_type === "BICYCLE" ? "BICYCLE" : null);
+
+    if (!resolvedPlate) {
+      throw new Error("PLATE_NUMBER_NOT_FOUND");
     }
 
     // 3. Lấy bảng giá
@@ -811,9 +817,10 @@ async function manualCheckOut({ staffId, sessionId, paymentMethod }) {
 
     const entitlementEnd = session.booking_end_time || session.subscription_end_date;
     const isReservedSession = Boolean(session.booking_id || session.subscription_id);
-    const overtimeHours = isReservedSession && entitlementEnd
-      ? Math.max(0, Math.ceil((exitTime - new Date(entitlementEnd)) / (60 * 60 * 1000)))
+    const overtimeMinutes = isReservedSession && entitlementEnd
+      ? Math.floor((exitTime - new Date(entitlementEnd)) / (60 * 1000))
       : 0;
+    const overtimeHours = overtimeMinutes > 15 ? Math.ceil(overtimeMinutes / 60) : 0;
     const feePerPeriod = isReservedSession
       ? overtimeHours * nextHourFee
       : firstHourFee + Math.max(0, hours - 1) * nextHourFee;
@@ -856,10 +863,16 @@ async function manualCheckOut({ staffId, sessionId, paymentMethod }) {
       `);
 
     if (session.booking_id) {
+      const nextBookingStatus =
+        session.booking_end_time && exitTime < new Date(session.booking_end_time)
+          ? "CONFIRMED"
+          : "COMPLETED";
+
       await new sql.Request(transaction)
         .input("bookingId", sql.VarChar(36), session.booking_id)
+        .input("nextStatus", sql.VarChar(20), nextBookingStatus)
         .query(`
-          UPDATE bookings SET status = 'COMPLETED'
+          UPDATE bookings SET status = @nextStatus
           WHERE id = @bookingId AND status = 'CHECKED_IN'
         `);
     }
@@ -880,7 +893,7 @@ async function manualCheckOut({ staffId, sessionId, paymentMethod }) {
     await new sql.Request(transaction)
       .input("logId", sql.VarChar(36), logId)
       .input("staffId", sql.VarChar(36), staffId)
-      .input("plateNumber", sql.VarChar(20), session.plate_number)
+      .input("plateNumber", sql.VarChar(20), resolvedPlate)
       .query(`
         INSERT INTO access_logs (
           id, user_id, plate_number, direction,
@@ -898,7 +911,7 @@ async function manualCheckOut({ staffId, sessionId, paymentMethod }) {
 
     return {
       session_id: sessionId,
-      plate_number: session.plate_number,
+      plate_number: resolvedPlate,
       entry_time: session.entry_time,
       exit_time: exitTime.toISOString(),
       duration_hours: hours,
@@ -917,14 +930,12 @@ async function manualCheckOut({ staffId, sessionId, paymentMethod }) {
   }
 }
 
-// Thêm vào src/repositories/staff.repository.js
 
 const getActiveParkingSessions = async (parkingLotId = null) => {
   const { poolPromise, sql } = require("../config/database");
   const pool = await poolPromise;
 
   const request = pool.request();
-
   request.input("parking_lot_id", sql.VarChar(36), parkingLotId);
 
   const result = await request.query(`
@@ -933,6 +944,10 @@ const getActiveParkingSessions = async (parkingLotId = null) => {
       ps.parking_lot_id,
       pl.name AS parking_lot_name,
       ps.vehicle_id,
+      ps.booking_id,
+      ps.subscription_id,
+      b.end_time AS booking_end_time,
+      ss.end_date AS subscription_end_date,
       COALESCE(v.plate_number, ps.guest_plate) AS plate_number,
       COALESCE(v.type, pa.vehicle_type) AS vehicle_type,
       pa.name AS area_name,
@@ -950,6 +965,10 @@ const getActiveParkingSessions = async (parkingLotId = null) => {
       ON sl.id = ps.slot_id
     LEFT JOIN parking_areas pa
       ON pa.id = sl.parking_area_id
+    LEFT JOIN bookings b
+      ON b.id = ps.booking_id
+    LEFT JOIN service_subscriptions ss
+      ON ss.id = ps.subscription_id
     WHERE ps.status = 'ACTIVE'
       AND (
         @parking_lot_id IS NULL
@@ -960,7 +979,6 @@ const getActiveParkingSessions = async (parkingLotId = null) => {
 
   return result.recordset;
 };
-
 module.exports = {
     getPendingVehicles,
     getVehicleForReview,

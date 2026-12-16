@@ -63,16 +63,20 @@ const STATUS_CONFIG = {
   },
 };
 
-const formatDateTime = (value) => {
+function formatDateTime(value) {
   if (!value) return '—';
-  return new Date(value).toLocaleString('vi-VN', {
+  const clean = String(value).replace('Z', '');
+  const d = new Date(clean);
+  if (Number.isNaN(d.getTime())) return String(value);
+  return d.toLocaleString('vi-VN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
   });
-};
+}
 
 export default function IncidentQueuePage() {
   const [incidents, setIncidents] = useState([]);

@@ -165,7 +165,7 @@ async function manualCheckOut(data) {
 }
 
 const getActiveParkingSessions = async (parkingLotId) => {
-  if (parkingLotId && !/^[0-9a-fA-F-]{36}$/.test(parkingLotId)) {
+  if (parkingLotId && (typeof parkingLotId !== "string" || parkingLotId.trim().length > 36)) {
     const error = new Error("parking_lot_id không hợp lệ");
     error.statusCode = 400;
     error.code = "INVALID_PARKING_LOT_ID";
@@ -173,7 +173,7 @@ const getActiveParkingSessions = async (parkingLotId) => {
   }
 
   return staffRepository.getActiveParkingSessions(
-    parkingLotId || null
+    parkingLotId ? parkingLotId.trim() : null
   );
 };
 

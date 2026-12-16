@@ -13,13 +13,13 @@ import {
 import toast from 'react-hot-toast';
 import { accessApi } from '../../api/access.api';
 
+
 function formatDateTime(value) {
-  if (!value) return '---';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return String(value);
-  }
-  return date.toLocaleString('vi-VN', {
+  if (!value) return '—';
+  const clean = String(value).replace('Z', '');
+  const d = new Date(clean);
+  if (Number.isNaN(d.getTime())) return String(value);
+  return d.toLocaleString('vi-VN', {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
@@ -28,7 +28,6 @@ function formatDateTime(value) {
     year: 'numeric',
   });
 }
-
 function getMethodLabel(method) {
   const methods = {
     LICENSE_PLATE: 'Nhận diện biển số',

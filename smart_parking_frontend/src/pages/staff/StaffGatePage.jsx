@@ -11,6 +11,7 @@ import {
   AlertCircle,
   RefreshCw,
   LayoutGrid,
+  CreditCard,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { accessApi } from '../../api/access.api';
@@ -73,22 +74,24 @@ export default function StaffGatePage() {
   const [submitting, setSubmitting] = useState(false);
   const [lastResult, setLastResult] = useState(null);
 
-  // Dữ liệu bãi đỗ, khu vực và ô đỗ
+  // Dữ liệu bãi đỗ, khu vực, ô đỗ và phiên đang hoạt động
   const [lots, setLots] = useState([]);
   const [areas, setAreas] = useState([]);
   const [slots, setSlots] = useState([]);
+  const [activeSessions, setActiveSessions] = useState([]);
   const [selectedAreaFilter, setSelectedAreaFilter] = useState('ALL');
   const [loadingLotData, setLoadingLotData] = useState(false);
 
-  // Chế độ tự động: hệ thống tự xếp chỗ
+  // Form Tự động (Check-in & Check-out)
   const [autoForm, setAutoForm] = useState({
     parking_lot_id: '',
     method: 'LICENSE_PLATE', // 'LICENSE_PLATE' | 'QR_CODE' | 'BARCODE'
     plate_number: '',
     secure_token: '',
+    payment_method: 'WALLET', // 'WALLET' | 'CASH'
   });
 
-  // Chế độ thủ công - Check-in: Staff có thể chọn ô trên sơ đồ hoặc để hệ thống tự xếp
+  // Form Thủ công - Check-in
   const [manualInMode, setManualInMode] = useState('GUEST'); // 'GUEST' | 'REGISTERED'
   const [manualInForm, setManualInForm] = useState({
     parking_lot_id: '',
@@ -96,6 +99,12 @@ export default function StaffGatePage() {
     vehicle_id: '',
     vehicle_type: 'MOTORBIKE', // 'MOTORBIKE' | 'CAR' | 'BICYCLE'
     slot_id: '',
+  });
+
+  // Form Thủ công - Check-out
+  const [manualOutForm, setManualOutForm] = useState({
+    session_id: '',
+    payment_method: 'CASH',
   });
 
   const activeLotId =
@@ -137,15 +146,18 @@ export default function StaffGatePage() {
     }
     setLoadingLotData(true);
     try {
-      const [areasRes, slotsRes] = await Promise.all([
+      const [areasRes, slotsRes, sessionsRes] = await Promise.all([
         adminApi.getParkingAreas(lotId),
         adminApi.getParkingSlots(lotId),
+        staffApi.getActiveSessions(lotId),
       ]);
       setAreas(areasRes.data?.data || []);
       setSlots(slotsRes.data?.data || []);
+      const sList = sessionsRes.data?.data || sessionsRes.data || [];
+      setActiveSessions(Array.isArray(sList) ? sList : []);
     } catch (err) {
       toast.error(
-        err.response?.data?.message || 'Không thể tải khu vực và ô đỗ'
+        err.response?.data?.message || 'Không thể tải dữ liệu bãi đỗ'
       );
     } finally {
       setLoadingLotData(false);
@@ -179,7 +191,7 @@ export default function StaffGatePage() {
       ) {
         return false;
       }
-      if (mode === 'MANUAL' && manualInMode === 'GUEST') {
+      if (mode === 'MANUAL' && direction === 'IN' && manualInMode === 'GUEST') {
         const slotVehicleType =
           s.vehicle_type || areaTypeMap.get(String(s.parking_area_id));
         if (
@@ -196,6 +208,7 @@ export default function StaffGatePage() {
     slots,
     selectedAreaFilter,
     mode,
+    direction,
     manualInMode,
     manualInForm.vehicle_type,
     areaTypeMap,
@@ -271,6 +284,7 @@ export default function StaffGatePage() {
     }));
   };
 
+  // --- CHECK-IN TỰ ĐỘNG ---
   const handleAutoCheckInSubmit = async (e) => {
     e.preventDefault();
 
@@ -279,16 +293,10 @@ export default function StaffGatePage() {
     const plate = autoForm.plate_number.trim().toUpperCase();
     const token = autoForm.secure_token.trim();
 
-    if (!lotId) {
-      return toast.error('Vui lòng chọn bãi đỗ xe');
-    }
-    if (isPlate && !plate) {
-      return toast.error('Vui lòng nhập biển số xe');
-    }
+    if (!lotId) return toast.error('Vui lòng chọn bãi đỗ xe');
+    if (isPlate && !plate) return toast.error('Vui lòng nhập biển số xe');
     if (!isPlate && !token) {
-      return toast.error(
-        'Vui lòng nhập hoặc quét mã secure_token (QR / Barcode)'
-      );
+      return toast.error('Vui lòng nhập hoặc quét mã secure_token (QR / Barcode)');
     }
 
     const payload = {
@@ -308,11 +316,7 @@ export default function StaffGatePage() {
         data,
       });
       toast.success('Check-in tự động thành công!');
-      setAutoForm((prev) => ({
-        ...prev,
-        plate_number: '',
-        secure_token: '',
-      }));
+      setAutoForm((prev) => ({ ...prev, plate_number: '', secure_token: '' }));
       loadLotAreasAndSlots(lotId);
     } catch (err) {
       const msg =
@@ -332,20 +336,67 @@ export default function StaffGatePage() {
     }
   };
 
+  // --- CHECK-OUT TỰ ĐỘNG ---
+  const handleAutoCheckOutSubmit = async (e) => {
+    e.preventDefault();
+
+    const isPlate = autoForm.method === 'LICENSE_PLATE';
+    const plate = autoForm.plate_number.trim().toUpperCase();
+    const token = autoForm.secure_token.trim();
+
+    if (isPlate && !plate) return toast.error('Vui lòng nhập biển số xe ra');
+    if (!isPlate && !token) {
+      return toast.error('Vui lòng nhập hoặc quét mã secure_token (QR / Barcode)');
+    }
+
+    const payload = {
+      method: autoForm.method,
+      payment_method: autoForm.payment_method,
+      ...(isPlate ? { plate_number: plate } : { secure_token: token }),
+    };
+
+    setSubmitting(true);
+    setLastResult(null);
+    try {
+      const res = await accessApi.autoCheckOut(payload);
+      const data = res.data?.data || res.data;
+      setLastResult({
+        success: true,
+        title: 'Mở barrier XE RA (Check-out tự động)',
+        data,
+      });
+      toast.success('Check-out tự động thành công!');
+      setAutoForm((prev) => ({ ...prev, plate_number: '', secure_token: '' }));
+      if (activeLotId) loadLotAreasAndSlots(activeLotId);
+    } catch (err) {
+      const msg =
+        err.response?.data?.error?.message ||
+        err.response?.data?.message ||
+        'Check-out tự động thất bại';
+      const code = err.response?.data?.error?.code;
+      setLastResult({
+        success: false,
+        title: 'Check-out tự động thất bại',
+        code,
+        message: msg,
+      });
+      toast.error(msg);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // --- CHECK-IN THỦ CÔNG ---
   const handleManualCheckInSubmit = async (e) => {
     e.preventDefault();
 
     const lotId = manualInForm.parking_lot_id.trim();
-    if (!lotId) {
-      return toast.error('Vui lòng chọn bãi đỗ xe');
-    }
+    if (!lotId) return toast.error('Vui lòng chọn bãi đỗ xe');
 
     let payload;
     if (manualInMode === 'REGISTERED') {
       const vehId = manualInForm.vehicle_id.trim();
-      if (!vehId) {
-        return toast.error('Vui lòng nhập Vehicle ID của phương tiện');
-      }
+      if (!vehId) return toast.error('Vui lòng nhập Vehicle ID của phương tiện');
       payload = {
         parking_lot_id: lotId,
         vehicle_id: vehId,
@@ -405,6 +456,47 @@ export default function StaffGatePage() {
     }
   };
 
+  // --- CHECK-OUT THỦ CÔNG ---
+  const handleManualCheckOutSubmit = async (e) => {
+    e.preventDefault();
+
+    const sessId = manualOutForm.session_id.trim();
+    if (!sessId) return toast.error('Vui lòng chọn phiên gửi xe cần Check-out');
+
+    setSubmitting(true);
+    setLastResult(null);
+    try {
+      const res = await staffApi.manualCheckOut({
+        session_id: sessId,
+        payment_method: manualOutForm.payment_method,
+      });
+      const data = res.data?.data || res.data;
+      setLastResult({
+        success: true,
+        title: 'Check-out thủ công thành công',
+        data,
+      });
+      toast.success('Đã cho xe rời bãi & giải phóng ô đỗ!');
+      setManualOutForm((prev) => ({ ...prev, session_id: '' }));
+      if (activeLotId) loadLotAreasAndSlots(activeLotId);
+    } catch (err) {
+      const msg =
+        err.response?.data?.error?.message ||
+        err.response?.data?.message ||
+        'Check-out thủ công thất bại';
+      const code = err.response?.data?.error?.code;
+      setLastResult({
+        success: false,
+        title: 'Check-out thủ công thất bại',
+        code,
+        message: msg,
+      });
+      toast.error(msg);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       {/* Thanh chọn Chế độ & Chiều làn xe */}
@@ -423,7 +515,7 @@ export default function StaffGatePage() {
             }`}
           >
             <ScanLine className="w-4 h-4" />
-            <span>Check-in tự động</span>
+            <span>Tự động (Quét cổng)</span>
           </button>
 
           <button
@@ -439,7 +531,7 @@ export default function StaffGatePage() {
             }`}
           >
             <Wrench className="w-4 h-4" />
-            <span>Check-in thủ công</span>
+            <span>Thủ công (Staff)</span>
           </button>
         </div>
 
@@ -474,7 +566,7 @@ export default function StaffGatePage() {
               }`}
             >
               <ArrowUpFromLine className="w-3.5 h-3.5" />
-              <span>XE RA (CHECK-OUT - ĐANG PHÁT TRIỂN)</span>
+              <span>XE RA (CHECK-OUT)</span>
             </button>
           </div>
 
@@ -495,16 +587,226 @@ export default function StaffGatePage() {
       {/* Lưới 2 cột: Form thao tác & Kết quả phản hồi */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6">
-          {direction === 'OUT' ? (
-            <div className="py-12 px-6 text-center border border-dashed border-amber-300 bg-amber-50/40 rounded-xl space-y-2">
-              <p className="text-sm font-bold text-amber-900">
-                Luồng Check-out đang được giữ chỗ để phát triển sau
-              </p>
-              <p className="text-xs text-amber-700">
-                Hiện tại tập trung hoàn thiện và kiểm thử luồng Check-in cho
-                Staff. Chuyển sang tab <b>XE VÀO (CHECK-IN)</b> để thao tác.
-              </p>
-            </div>
+          {direction === 'OUT' && mode === 'AUTO' ? (
+            <form onSubmit={handleAutoCheckOutSubmit} className="space-y-4">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Check-out xe ra tự động
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Tự động tính phí (0 ₫ nếu còn hạn đặt chỗ / vé tháng), giải phóng ô đỗ và lưu lịch sử ra bãi
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Phương thức nhận diện (method)
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { value: 'LICENSE_PLATE', label: 'Biển số', icon: CarFront },
+                    { value: 'QR_CODE', label: 'QR Code', icon: QrCode },
+                    { value: 'BARCODE', label: 'Barcode', icon: Barcode },
+                  ].map((m) => {
+                    const Icon = m.icon;
+                    return (
+                      <button
+                        key={m.value}
+                        type="button"
+                        onClick={() =>
+                          setAutoForm({ ...autoForm, method: m.value })
+                        }
+                        className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg border text-xs font-semibold cursor-pointer ${
+                          autoForm.method === m.value
+                            ? 'bg-[#2563EB] text-white border-[#2563EB]'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                        }`}
+                      >
+                        <Icon className="w-4 h-4" />
+                        <span>{m.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {autoForm.method === 'LICENSE_PLATE' ? (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Biển số xe ra (plate_number) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="VD: 18A-11775"
+                    value={autoForm.plate_number}
+                    onChange={(e) =>
+                      setAutoForm({
+                        ...autoForm,
+                        plate_number: e.target.value,
+                      })
+                    }
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-base font-bold uppercase tracking-wider"
+                  />
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Mã định danh thẻ (secure_token) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Dán hoặc quét secure_token từ QR / Barcode..."
+                    value={autoForm.secure_token}
+                    onChange={(e) =>
+                      setAutoForm({
+                        ...autoForm,
+                        secure_token: e.target.value,
+                      })
+                    }
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Nguồn thanh toán (nếu phát sinh phí)
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { value: 'WALLET', label: 'Ví điện tử (AutoPay)' },
+                    { value: 'CASH', label: 'Tiền mặt tại cổng' },
+                  ].map((pm) => (
+                    <button
+                      key={pm.value}
+                      type="button"
+                      onClick={() =>
+                        setAutoForm({ ...autoForm, payment_method: pm.value })
+                      }
+                      className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg border text-xs font-semibold cursor-pointer ${
+                        autoForm.payment_method === pm.value
+                          ? 'bg-slate-800 text-white border-slate-800'
+                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                      }`}
+                    >
+                      <CreditCard className="w-3.5 h-3.5" />
+                      <span>{pm.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full py-2.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold disabled:opacity-50 cursor-pointer"
+              >
+                {submitting ? 'Đang xử lý...' : 'Xác nhận Xe ra (Tự động)'}
+              </button>
+            </form>
+          ) : direction === 'OUT' && mode === 'MANUAL' ? (
+            <form onSubmit={handleManualCheckOutSubmit} className="space-y-4">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Check-out xe ra thủ công (Staff)
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Chọn xe đang đỗ trong bãi để kết thúc phiên và thu phí tiền mặt (nếu có)
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Chọn xe đang đỗ trong bãi *
+                </label>
+                <select
+                  required
+                  value={manualOutForm.session_id}
+                  onChange={(e) =>
+                    setManualOutForm({
+                      ...manualOutForm,
+                      session_id: e.target.value,
+                    })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm bg-white"
+                >
+                  <option value="">
+                    -- Chọn phiên gửi xe đang hoạt động ({activeSessions.length}) --
+                  </option>
+                  {activeSessions.map((s) => (
+                    <option key={s.session_id} value={s.session_id}>
+                      {s.plate_number || 'KHÔNG BIỂN'} • Ô {s.slot_code || '—'} ({s.area_name || 'Khu vực'})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {manualOutForm.session_id &&
+                (() => {
+                  const picked = activeSessions.find(
+                    (item) =>
+                      String(item.session_id) === String(manualOutForm.session_id)
+                  );
+                  if (!picked) return null;
+
+                  const isReserved = Boolean(
+                    picked.booking_id || picked.subscription_id
+                  );
+                  const rawEnd =
+                    picked.booking_end_time || picked.subscription_end_date;
+                  const isFreeInPeriod =
+                    isReserved &&
+                    (!rawEnd ||
+                      new Date() <=
+                        new Date(
+                          new Date(String(rawEnd).replace('Z', '')).getTime() +
+                            15 * 60 * 1000
+                        ));
+
+                  return isFreeInPeriod ? (
+                    <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900 space-y-1">
+                      <div className="font-bold">
+                        {picked.booking_id
+                          ? 'Khách đặt chỗ trước trong hạn — Miễn phí (0 ₫)'
+                          : 'Khách vé tháng còn hiệu lực — Miễn phí (0 ₫)'}
+                      </div>
+                      <div>
+                        Vị trí: <strong>{picked.slot_code || '—'}</strong> • Đã gửi:{' '}
+                        <strong>{picked.duration_minutes ?? 0} phút</strong>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                        {isReserved
+                          ? 'Xe quá hạn đặt chỗ / vé tháng — Hệ thống sẽ tính phụ phí quá giờ'
+                          : 'Khách vãng lai — Hệ thống sẽ tính phí theo bảng giá giờ'}
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Phương thức thanh toán tại cổng
+                        </label>
+                        <input
+                          type="text"
+                          disabled
+                          value="Tiền mặt tại cổng (CASH)"
+                          className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600"
+                        />
+                      </div>
+                    </div>
+                  );
+                })()}
+
+              <button
+                type="submit"
+                disabled={submitting || !manualOutForm.session_id}
+                className="w-full py-2.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold disabled:opacity-50 cursor-pointer"
+              >
+                {submitting ? 'Đang xử lý...' : 'Hoàn tất Check-out thủ công'}
+              </button>
+            </form>
           ) : mode === 'AUTO' ? (
             <form onSubmit={handleAutoCheckInSubmit} className="space-y-4">
               <div>
@@ -619,8 +921,7 @@ export default function StaffGatePage() {
               )}
 
               <div className="bg-blue-50/70 border border-blue-200 rounded-lg px-3 py-2 text-xs text-blue-900">
-                Chế độ tự động: hệ thống sẽ <b>tự xếp ô trống</b> và trả về mã
-                ô ở khung kết quả bên phải.
+                Chế độ tự động: hệ thống sẽ <b>tự nhận diện đặt chỗ / vé tháng</b> và mở barrier.
               </div>
 
               <button
@@ -805,16 +1106,16 @@ export default function StaffGatePage() {
           )}
         </div>
 
-        {/* Cột phải: Kết quả phản hồi check-in */}
+        {/* Cột phải: Kết quả phản hồi */}
         <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6">
           <h3 className="text-sm font-bold uppercase tracking-wider text-slate-500 mb-3">
-            Trạng thái cổng & Kết quả check-in
+            Trạng thái cổng & Kết quả xử lý
           </h3>
 
           {!lastResult ? (
             <div className="border border-dashed border-slate-300 rounded-xl p-8 text-center text-xs text-slate-500">
-              Chưa có lượt check-in nào trong phiên làm việc này. Điền thông
-              tin bên trái để kiểm tra luồng xe vào.
+              Chưa có lượt thao tác nào trong phiên làm việc này. Điền thông
+              tin bên trái để thực hiện Check-in hoặc Check-out.
             </div>
           ) : lastResult.success ? (
             <div className="space-y-3">
@@ -822,6 +1123,44 @@ export default function StaffGatePage() {
                 <CheckCircle2 className="w-5 h-5 shrink-0" />
                 <span>{lastResult.title}</span>
               </div>
+
+              {/* Khung nổi bật số tiền cần thu / miễn phí khi Check-out */}
+              {'total_fee' in (lastResult.data || {}) && (
+                <div
+                  className={`p-4 rounded-xl border ${
+                    Number(lastResult.data.total_fee) > 0
+                      ? 'bg-amber-50 border-amber-300 text-amber-950'
+                      : 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
+                  }`}
+                >
+                  <div className="text-xs font-semibold uppercase tracking-wide opacity-80">
+                    {Number(lastResult.data.total_fee) > 0
+                      ? 'Số tiền cần thu của khách'
+                      : 'Phí gửi xe phát sinh'}
+                  </div>
+                  <div className="text-2xl font-extrabold mt-0.5">
+                    {new Intl.NumberFormat('vi-VN', {
+                      style: 'currency',
+                      currency: 'VND',
+                    }).format(Number(lastResult.data.total_fee || 0))}
+                  </div>
+                  {Number(lastResult.data.total_fee) > 0 ? (
+                    <div className="text-xs mt-1 font-medium">
+                      Hình thức thu:{' '}
+                      <strong>
+                        {lastResult.data.payment_method ||
+                          lastResult.data.payment?.method ||
+                          'CASH'}
+                      </strong>{' '}
+                      • Trạng thái: <strong>ĐÃ THANH TOÁN</strong>
+                    </div>
+                  ) : (
+                    <div className="text-xs mt-1 opacity-85">
+                      Miễn phí (Đặt chỗ trước / Vé tháng trong thời hạn)
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="bg-slate-50 rounded-xl p-4 border border-slate-200/80 space-y-2 text-xs">
                 {Object.entries(lastResult.data || {}).map(([k, v]) => {
@@ -870,128 +1209,146 @@ export default function StaffGatePage() {
         </div>
       </div>
 
-      {/* Sơ đồ ô đỗ: tương tác chọn khi Check-in thủ công, chỉ xem trạng thái khi Check-in tự động */}
-      {direction === 'IN' && (
-        <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <LayoutGrid className="w-4 h-4 text-[#2563EB]" />
-                {mode === 'MANUAL'
-                  ? `Sơ đồ chọn ô đỗ thủ công (${displayedSlots.length} ô)`
-                  : `Sơ đồ tình trạng ô đỗ hiện tại (${displayedSlots.length} ô)`}
-              </h2>
-              <div className="flex flex-wrap items-center gap-3 mt-1.5 text-[11px] text-slate-600">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  Trống {mode === 'MANUAL' ? '(click để chọn)' : ''}
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-rose-500" />
-                  Có xe
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-slate-500" />
-                  Bảo trì
-                </span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <select
-                value={selectedAreaFilter}
-                onChange={(e) => setSelectedAreaFilter(e.target.value)}
-                className="h-8 px-2.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-[#2563EB]"
-              >
-                <option value="ALL">Tất cả khu vực</option>
-                {areas.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </select>
+      {/* Sơ đồ ô đỗ */}
+      <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <LayoutGrid className="w-4 h-4 text-[#2563EB]" />
+              {mode === 'MANUAL' && direction === 'IN'
+                ? `Sơ đồ chọn ô đỗ thủ công (${displayedSlots.length} ô)`
+                : `Sơ đồ tình trạng ô đỗ hiện tại (${displayedSlots.length} ô)`}
+            </h2>
+            <div className="flex flex-wrap items-center gap-3 mt-1.5 text-[11px] text-slate-600">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                Trống{' '}
+                {mode === 'MANUAL' && direction === 'IN'
+                  ? '(click để chọn)'
+                  : ''}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-rose-500" />
+                Có xe
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-slate-500" />
+                Bảo trì
+              </span>
             </div>
           </div>
 
-          {displayedSlots.length === 0 ? (
-            <div className="py-8 text-center text-xs text-slate-400 bg-slate-50 rounded-lg border border-dashed border-slate-200">
-              Không có ô đỗ nào phù hợp với bộ lọc hiện tại.
-            </div>
-          ) : (
-              <div className="space-y-4">
-                {displayedSlotGroups.map((group) => (
-                  <section key={group.areaId} className="space-y-2">
-                    {(selectedAreaFilter === 'ALL' || displayedSlotGroups.length > 1) && (
-                      <h3 className="text-xs font-semibold text-slate-700">{group.areaName}</h3>
-                    )}
-                    <div className="overflow-x-auto rounded-lg bg-slate-50 p-3">
-                      <div
-                        className="grid gap-2.5"
-                        style={{
-                          gridTemplateColumns: `repeat(${group.columns}, minmax(88px, 1fr))`,
-                          gridTemplateRows: `repeat(${group.rows}, minmax(82px, auto))`,
-                          minWidth: `${group.columns * 104}px`,
-                        }}
-                      >
-                        {Array.from({ length: group.columns * group.rows }, (_, index) => {
-                          const x = index % group.columns;
-                          const y = Math.floor(index / group.columns);
-                          const slot = group.slotsByPosition.get(`${x}:${y}`);
-                          if (!slot) {
-                            return (
-                              <div
-                                key={`empty-${group.areaId}-${x}-${y}`}
-                                className="min-h-[82px] rounded-lg border border-dashed border-slate-300 bg-white/70"
-                                title={`Vị trí trống ${x + 1}, ${y + 1}`}
-                              />
-                            );
-                          }
-                          const st = String(slot.status || 'AVAILABLE').toUpperCase();
-                          const style = SLOT_STATUS_STYLE[st] || SLOT_STATUS_STYLE.AVAILABLE;
-                          const canPick = mode === 'MANUAL' && st === 'AVAILABLE';
-                          const isPicked =
-                            mode === 'MANUAL' &&
-                            String(manualInForm.slot_id) === String(slot.id);
-
-                          return (
-                            <button
-                              key={slot.id}
-                              type="button"
-                              disabled={!canPick}
-                              onClick={() => handleManualSlotClick(slot)}
-                              className={`min-h-[82px] p-2.5 rounded-lg border text-left transition-all ${
-                                style.card
-                              } ${
-                                mode === 'AUTO' ? 'cursor-default' : ''
-                              } ${
-                                isPicked
-                                  ? 'ring-2 ring-[#2563EB] border-[#2563EB] bg-blue-50 text-blue-950'
-                                  : ''
-                              }`}
-                            >
-                              <div className="flex items-center justify-between">
-                                <span className={`w-2 h-2 rounded-full ${style.dot}`} />
-                                <span className="text-[10px] font-semibold">
-                                  {isPicked ? 'Đã chọn' : style.label}
-                                </span>
-                              </div>
-                              <p className="font-mono font-bold text-sm mt-1.5 text-center">
-                                {slot.code}
-                              </p>
-                              <p className="text-[10px] text-center opacity-75 truncate mt-0.5">
-                                {slot.area_name || ''}
-                              </p>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </section>
-                ))}
-            </div>
-          )}
+          <div className="flex items-center gap-2">
+            <select
+              value={selectedAreaFilter}
+              onChange={(e) => setSelectedAreaFilter(e.target.value)}
+              className="h-8 px-2.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-[#2563EB]"
+            >
+              <option value="ALL">Tất cả khu vực</option>
+              {areas.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
-      )}
+
+        {displayedSlots.length === 0 ? (
+          <div className="py-8 text-center text-xs text-slate-400 bg-slate-50 rounded-lg border border-dashed border-slate-200">
+            Không có ô đỗ nào phù hợp với bộ lọc hiện tại.
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {displayedSlotGroups.map((group) => (
+              <section key={group.areaId} className="space-y-2">
+                {(selectedAreaFilter === 'ALL' ||
+                  displayedSlotGroups.length > 1) && (
+                  <h3 className="text-xs font-semibold text-slate-700">
+                    {group.areaName}
+                  </h3>
+                )}
+                <div className="overflow-x-auto rounded-lg bg-slate-50 p-3">
+                  <div
+                    className="grid gap-2.5"
+                    style={{
+                      gridTemplateColumns: `repeat(${group.columns}, minmax(88px, 1fr))`,
+                      gridTemplateRows: `repeat(${group.rows}, minmax(82px, auto))`,
+                      minWidth: `${group.columns * 104}px`,
+                    }}
+                  >
+                    {Array.from(
+                      { length: group.columns * group.rows },
+                      (_, index) => {
+                        const x = index % group.columns;
+                        const y = Math.floor(index / group.columns);
+                        const slot = group.slotsByPosition.get(`${x}:${y}`);
+                        if (!slot) {
+                          return (
+                            <div
+                              key={`empty-${group.areaId}-${x}-${y}`}
+                              className="min-h-[82px] rounded-lg border border-dashed border-slate-300 bg-white/70"
+                              title={`Vị trí trống ${x + 1}, ${y + 1}`}
+                            />
+                          );
+                        }
+                        const st = String(
+                          slot.status || 'AVAILABLE'
+                        ).toUpperCase();
+                        const style =
+                          SLOT_STATUS_STYLE[st] || SLOT_STATUS_STYLE.AVAILABLE;
+                        const canPick =
+                          mode === 'MANUAL' &&
+                          direction === 'IN' &&
+                          st === 'AVAILABLE';
+                        const isPicked =
+                          mode === 'MANUAL' &&
+                          direction === 'IN' &&
+                          String(manualInForm.slot_id) === String(slot.id);
+
+                        return (
+                          <button
+                            key={slot.id}
+                            type="button"
+                            disabled={!canPick}
+                            onClick={() => handleManualSlotClick(slot)}
+                            className={`min-h-[82px] p-2.5 rounded-lg border text-left transition-all ${
+                              style.card
+                            } ${
+                              !(mode === 'MANUAL' && direction === 'IN')
+                                ? 'cursor-default'
+                                : ''
+                            } ${
+                              isPicked
+                                ? 'ring-2 ring-[#2563EB] border-[#2563EB] bg-blue-50 text-blue-950'
+                                : ''
+                            }`}
+                          >
+                            <div className="flex items-center justify-between">
+                              <span
+                                className={`w-2 h-2 rounded-full ${style.dot}`}
+                              />
+                              <span className="text-[10px] font-semibold">
+                                {isPicked ? 'Đã chọn' : style.label}
+                              </span>
+                            </div>
+                            <p className="font-mono font-bold text-sm mt-1.5 text-center">
+                              {slot.code}
+                            </p>
+                            <p className="text-[10px] text-center opacity-75 truncate mt-0.5">
+                              {slot.area_name || ''}
+                            </p>
+                          </button>
+                        );
+                      }
+                    )}
+                  </div>
+                </div>
+              </section>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

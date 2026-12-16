@@ -151,7 +151,8 @@ export default function IncidentPage() {
 
   const formatDateTime = (dateStr) => {
     if (!dateStr) return 'Vừa xong';
-    const d = new Date(dateStr);
+    const clean = String(dateStr).replace('Z', '');
+    const d = new Date(clean);
     if (Number.isNaN(d.getTime())) return String(dateStr);
     return d.toLocaleString('vi-VN', {
       hour: '2-digit',

@@ -1,10 +1,23 @@
-//const { pool, pool } = require('mssql');
-const {poolPromise, sql} = require('../config/db');
+const { poolPromise, sql } = require('../config/db');
 
-class BookingRepository{
-    async findAvailableSlots(parkingAreaId, startTime, endTime){
-        const pool = await poolPromise;
-        const query =`SELECT ps.id, ps.code, ps.parking_area_id, ps.status
+function toSqlLocalDateTime(dateInput, forceTime = null) {
+  const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
+  const pad = (n) => String(n).padStart(2, '0');
+  const datePart = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  if (forceTime) {
+    return `${datePart} ${forceTime}`;
+  }
+  return `${datePart} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+class BookingRepository {
+  async findAvailableSlots(parkingAreaId, startTime, endTime) {
+    const pool = await poolPromise;
+    const startStr = toSqlLocalDateTime(startTime);
+    const endStr = toSqlLocalDateTime(endTime);
+
+    const query = `
+      SELECT ps.id, ps.code, ps.parking_area_id, ps.status
       FROM parking_slots ps
       WHERE ps.parking_area_id = @parkingAreaId 
         AND ps.status = 'AVAILABLE'
@@ -16,8 +29,8 @@ class BookingRepository{
               b.status IN ('CONFIRMED', 'CHECKED_IN')
               OR (b.status = 'PENDING' AND b.created_at >= DATEADD(MINUTE, -15, GETDATE()))
             )
-            AND b.start_time < @endTime
-            AND b.end_time > @startTime
+            AND b.start_time < CAST(@endTime AS DATETIME2)
+            AND b.end_time > CAST(@startTime AS DATETIME2)
         )
         AND NOT EXISTS (
           SELECT 1
@@ -27,336 +40,348 @@ class BookingRepository{
               ss.status = 'ACTIVE'
               OR (ss.status = 'PENDING' AND ss.created_at >= DATEADD(MINUTE, -15, GETDATE()))
             )
-            AND ss.start_date < @endTime
-            AND ss.end_date > @startTime
+            AND ss.start_date < CAST(@endTime AS DATETIME2)
+            AND ss.end_date > CAST(@startTime AS DATETIME2)
         )
     `;
-    const result = await pool.request().input('parkingAreaId',sql.VarChar(36),parkingAreaId).input('startTime', sql.DateTime2, new Date(startTime)).input('endTime', sql.DateTime2, new Date(endTime))
-    .query(query);
+
+    const result = await pool.request()
+      .input('parkingAreaId', sql.VarChar(36), parkingAreaId)
+      .input('startTime', sql.VarChar(25), startStr)
+      .input('endTime', sql.VarChar(25), endStr)
+      .query(query);
+
     return result.recordset;
-    }
+  }
 
-    async createBooking({
-        userId,
-        vehicleId,
-        slotId,
-        startTime,
-        endTime,
-        durationDays,
-        paymentMethod,
-    }){
-        const pool = await poolPromise;
-        const transaction = new sql.Transaction(pool);
-        let transactionStarted = false;
+  async createBooking({
+    userId,
+    vehicleId,
+    slotId,
+    startTime,
+    endTime,
+    durationDays,
+    paymentMethod,
+  }) {
+    const pool = await poolPromise;
+    const transaction = new sql.Transaction(pool);
+    let transactionStarted = false;
 
-        try {
-            await transaction.begin();
-            transactionStarted = true;
+  const startStr = toSqlLocalDateTime(startTime, '06:00:00');
+  const endStr = toSqlLocalDateTime(endTime, '23:00:00');
 
-            const vehicleResult = await new sql.Request(transaction)
-                .input('userId', sql.VarChar(36), userId)
-                .input('vehicleId', sql.VarChar(36), vehicleId)
-                .query(`
-                    SELECT v.id, v.type, v.status, v.verify_status
-                    FROM vehicles v WITH (UPDLOCK, HOLDLOCK)
-                    INNER JOIN vehicle_owners vo WITH (UPDLOCK, HOLDLOCK)
-                        ON vo.vehicle_id = v.id
-                    WHERE v.id = @vehicleId
-                      AND vo.user_id = @userId
-                `);
-            const vehicle = vehicleResult.recordset[0];
-
-            if (!vehicle) {
-                const error = new Error('Phương tiện không thuộc tài khoản của bạn');
-                error.statusCode = 403;
-                throw error;
-            }
-            if (vehicle.status !== 'ACTIVE' || vehicle.verify_status !== 'VERIFIED') {
-                const error = new Error('Phương tiện chưa được xác minh hoặc không hoạt động');
-                error.statusCode = 403;
-                throw error;
-            }
-
-            const vehicleConflict = await new sql.Request(transaction)
-                .input('vehicleId', sql.VarChar(36), vehicleId)
-                .input('startTime', sql.DateTime2, startTime)
-                .input('endTime', sql.DateTime2, endTime)
-                .query(`
-                    SELECT TOP 1 id
-                    FROM bookings WITH (UPDLOCK, HOLDLOCK)
-                    WHERE vehicle_id = @vehicleId
-                      AND (
-                        status IN ('CONFIRMED', 'CHECKED_IN')
-                        OR (status = 'PENDING' AND created_at >= DATEADD(MINUTE, -15, GETDATE()))
-                      )
-                      AND start_time < @endTime AND end_time > @startTime
-                    UNION ALL
-                    SELECT TOP 1 id
-                    FROM service_subscriptions WITH (UPDLOCK, HOLDLOCK)
-                    WHERE vehicle_id = @vehicleId
-                      AND (
-                        status = 'ACTIVE'
-                        OR (status = 'PENDING' AND created_at >= DATEADD(MINUTE, -15, GETDATE()))
-                      )
-                      AND start_date < @endTime AND end_date > @startTime
-                `);
-            if (vehicleConflict.recordset.length > 0) {
-                throw new Error('Phương tiện đã có lịch đặt hoặc thuê bao trùng thời gian');
-            }
-
-            const slotResult = await new sql.Request(transaction)
-                .input('slotId', sql.VarChar(36), slotId)
-                .input('vehicleType', sql.VarChar(20), vehicle.type)
-                .query(`
-                    SELECT ps.id
-                    FROM parking_slots ps WITH (UPDLOCK, HOLDLOCK)
-                    INNER JOIN parking_areas pa ON pa.id = ps.parking_area_id
-                    INNER JOIN parking_lots pl ON pl.id = pa.parking_lot_id
-                    WHERE ps.id = @slotId
-                      AND ps.status = 'AVAILABLE'
-                      AND pa.vehicle_type = @vehicleType
-                      AND pl.status = 'ACTIVE'
-                `);
-
-            if (slotResult.recordset.length === 0) {
-                const error = new Error('Ô đỗ không còn khả dụng');
-                error.statusCode = 409;
-                throw error;
-            }
-
-            const conflictResult = await new sql.Request(transaction)
-                .input('slotId', sql.VarChar(36), slotId)
-                .input('startTime', sql.DateTime2, startTime)
-                .input('endTime', sql.DateTime2, endTime)
-                .query(`
-                    SELECT TOP 1 id
-                    FROM bookings WITH (UPDLOCK, HOLDLOCK)
-                    WHERE slot_id = @slotId
-                      AND (
-                        status IN ('CONFIRMED', 'CHECKED_IN')
-                        OR (status = 'PENDING' AND created_at >= DATEADD(MINUTE, -15, GETDATE()))
-                      )
-                      AND start_time < @endTime
-                      AND end_time > @startTime
-                `);
-
-            if (conflictResult.recordset.length > 0) {
-                const error = new Error('Ô đỗ đã có lịch đặt trùng ngày');
-                error.statusCode = 409;
-                throw error;
-            }
-
-            const subscriptionConflict = await new sql.Request(transaction)
-                .input('slotId', sql.VarChar(36), slotId)
-                .input('startTime', sql.DateTime2, startTime)
-                .input('endTime', sql.DateTime2, endTime)
-                .query(`
-                    SELECT TOP 1 id
-                    FROM service_subscriptions WITH (UPDLOCK, HOLDLOCK)
-                    WHERE slot_id = @slotId
-                      AND (
-                        status = 'ACTIVE'
-                        OR (status = 'PENDING' AND created_at >= DATEADD(MINUTE, -15, GETDATE()))
-                      )
-                      AND start_date < @endTime
-                      AND end_date > @startTime
-                `);
-            if (subscriptionConflict.recordset.length > 0) {
-                const error = new Error('Ô đỗ đã được giữ cho gói thuê bao');
-                error.statusCode = 409;
-                throw error;
-            }
-
-            const pricingResult = await new sql.Request(transaction)
-                .input('slotId', sql.VarChar(36), slotId)
-                .input('vehicleType', sql.VarChar(20), vehicle.type)
-                .query(`
-                    SELECT TOP 1
-                        pr.daily_booking_fee
-                    FROM pricing_rules pr
-                    INNER JOIN parking_areas pa
-                        ON pa.parking_lot_id = pr.parking_lot_id
-                    INNER JOIN parking_slots ps
-                        ON ps.parking_area_id = pa.id
-                    WHERE ps.id = @slotId
-                      AND pr.vehicle_type = @vehicleType
-                `);
-            const pricing = pricingResult.recordset[0];
-            if (!pricing || pricing.daily_booking_fee == null) {
-                throw new Error('Bãi chưa cấu hình giá đặt trước theo ngày');
-            }
-            if (!Number.isInteger(durationDays) || durationDays < 1) {
-                throw new Error('Số ngày đặt chỗ không hợp lệ');
-            }
-            const estimatedFee = Number(pricing.daily_booking_fee) * durationDays;
-            if (!Number.isFinite(estimatedFee) || estimatedFee < 0) {
-                throw new Error('Giá đặt trước theo ngày không hợp lệ');
-            }
-
-            if (!['WALLET', 'PAYOS'].includes(paymentMethod)) {
-                throw new Error('Phương thức thanh toán đặt chỗ không hợp lệ');
-            }
-            if (paymentMethod === 'PAYOS' && estimatedFee <= 0) {
-                throw new Error('Giá trị đặt chỗ phải lớn hơn 0 để thanh toán qua payOS');
-            }
-
-            const bookingStatus = paymentMethod === 'WALLET' ? 'CONFIRMED' : 'PENDING';
-
-            const result = await new sql.Request(transaction)
-                .input('userId', sql.VarChar(36), userId)
-                .input('vehicleId', sql.VarChar(36), vehicleId)
-                .input('slotId', sql.VarChar(36), slotId)
-                .input('startTime', sql.DateTime2, startTime)
-                .input('endTime', sql.DateTime2, endTime)
-                .input('estimatedFee', sql.Decimal(10, 2), estimatedFee)
-                .input('bookingStatus', sql.VarChar(20), bookingStatus)
-                .query(`
-                    INSERT INTO bookings (
-                        user_id,
-                        vehicle_id,
-                        slot_id,
-                        start_time,
-                        end_time,
-                        status,
-                        estimated_fee
-                    )
-                    OUTPUT INSERTED.*
-                    VALUES (
-                        @userId,
-                        @vehicleId,
-                        @slotId,
-                        @startTime,
-                        @endTime,
-                        @bookingStatus,
-                        @estimatedFee
-                    )
-                `);
-
-            const booking = result.recordset[0];
-            const walletRepository = require('./wallet.repository');
-            if (paymentMethod === 'WALLET' && estimatedFee > 0) {
-                await walletRepository.deductBalanceInTransaction(
-                    transaction,
-                    userId,
-                    estimatedFee,
-                    `Thanh toán đặt chỗ ${booking.id}`
-                );
-            }
-
-            const paymentResult = await new sql.Request(transaction)
-                .input('userId', sql.VarChar(36), userId)
-                .input('amount', sql.Decimal(10, 2), estimatedFee)
-                .input('method', sql.VarChar(30), paymentMethod)
-                .input('bookingId', sql.VarChar(36), booking.id)
-                .input('paymentStatus', sql.VarChar(20), paymentMethod === 'WALLET' ? 'PAID' : 'PENDING')
-                .query(`
-                    INSERT INTO payments (
-                        user_id, type, amount, status, method, booking_id
-                    )
-                    OUTPUT INSERTED.id
-                    VALUES (
-                        @userId, 'BOOKING', @amount, @paymentStatus, @method, @bookingId
-                    )
-                `);
-
-            if (paymentMethod === 'WALLET') {
-                const invoiceNumber = `INV-${booking.id.replace(/-/g, '').slice(0, 20).toUpperCase()}`;
-                await new sql.Request(transaction)
-                    .input('invoiceNumber', sql.VarChar(50), invoiceNumber)
-                    .input('userId', sql.VarChar(36), userId)
-                    .input('paymentId', sql.VarChar(36), paymentResult.recordset[0].id)
-                    .input('amount', sql.Decimal(10, 2), estimatedFee)
-                    .query(`
-                        INSERT INTO invoices (invoice_number, user_id, payment_id, amount)
-                        VALUES (@invoiceNumber, @userId, @paymentId, @amount)
-                    `);
-            }
-
-            await transaction.commit();
-            transactionStarted = false;
-            return {
-                ...booking,
-                payment_id: paymentResult.recordset[0].id,
-                payment_method: paymentMethod,
-                payment_status: paymentMethod === 'WALLET' ? 'PAID' : 'PENDING',
-            };
-        } catch (error) {
-            if (transactionStarted) {
-                try {
-                    await transaction.rollback();
-                } catch (rollbackError) {
-                    console.error('Booking transaction rollback error:', rollbackError);
-                }
-            }
-            throw error;
-        }
-    }
-
-    async findBookingById(bookingId){
-      const pool = await poolPromise;
-      const query = `SELECT * FROM bookings WHERE id = @bookingId`;
-      const result =  await pool.request().input('bookingId',sql.VarChar(36),bookingId).query(query);
-
-      return result.recordset[0];
-
-    }
-
-    async cancelBooking(bookingId, userId){
-      const pool = await poolPromise;
-      const transaction = new sql.Transaction(pool);
+    try {
       await transaction.begin();
-      try {
-        const result = await new sql.Request(transaction)
-          .input('bookingId',sql.VarChar(36),bookingId)
-          .input('userId',sql.VarChar(36),userId)
-          .query(`
-            UPDATE bookings
-            SET status = 'CANCELLED'
-            OUTPUT INSERTED.*
-            WHERE id = @bookingId AND user_id = @userId
-              AND status IN ('PENDING', 'CONFIRMED');
-          `);
-        const cancelled = result.recordset[0];
-        await transaction.commit();
-        return cancelled;
-      } catch (error) {
-        await transaction.rollback();
+      transactionStarted = true;
+
+      const vehicleResult = await new sql.Request(transaction)
+        .input('userId', sql.VarChar(36), userId)
+        .input('vehicleId', sql.VarChar(36), vehicleId)
+        .query(`
+          SELECT v.id, v.type, v.status, v.verify_status
+          FROM vehicles v WITH (UPDLOCK, HOLDLOCK)
+          INNER JOIN vehicle_owners vo WITH (UPDLOCK, HOLDLOCK)
+            ON vo.vehicle_id = v.id
+          WHERE v.id = @vehicleId
+            AND vo.user_id = @userId
+        `);
+      const vehicle = vehicleResult.recordset[0];
+
+      if (!vehicle) {
+        const error = new Error('Phương tiện không thuộc tài khoản của bạn');
+        error.statusCode = 403;
         throw error;
       }
-    }
+      if (vehicle.status !== 'ACTIVE' || vehicle.verify_status !== 'VERIFIED') {
+        const error = new Error('Phương tiện chưa được xác minh hoặc không hoạt động');
+        error.statusCode = 403;
+        throw error;
+      }
 
-    async cancelUnlinkedPendingBooking(bookingId, userId) {
-      const pool = await poolPromise;
-      await pool.request()
+      const vehicleConflict = await new sql.Request(transaction)
+        .input('vehicleId', sql.VarChar(36), vehicleId)
+        .input('startTime', sql.VarChar(25), startStr)
+        .input('endTime', sql.VarChar(25), endStr)
+        .query(`
+          SELECT TOP 1 id
+          FROM bookings WITH (UPDLOCK, HOLDLOCK)
+          WHERE vehicle_id = @vehicleId
+            AND (
+              status IN ('CONFIRMED', 'CHECKED_IN')
+              OR (status = 'PENDING' AND created_at >= DATEADD(MINUTE, -15, GETDATE()))
+            )
+            AND start_time < CAST(@endTime AS DATETIME2)
+            AND end_time > CAST(@startTime AS DATETIME2)
+          UNION ALL
+          SELECT TOP 1 id
+          FROM service_subscriptions WITH (UPDLOCK, HOLDLOCK)
+          WHERE vehicle_id = @vehicleId
+            AND (
+              status = 'ACTIVE'
+              OR (status = 'PENDING' AND created_at >= DATEADD(MINUTE, -15, GETDATE()))
+            )
+            AND start_date < CAST(@endTime AS DATETIME2)
+            AND end_date > CAST(@startTime AS DATETIME2)
+        `);
+      if (vehicleConflict.recordset.length > 0) {
+        throw new Error('Phương tiện đã có lịch đặt hoặc thuê bao trùng thời gian');
+      }
+
+      const slotResult = await new sql.Request(transaction)
+        .input('slotId', sql.VarChar(36), slotId)
+        .input('vehicleType', sql.VarChar(20), vehicle.type)
+        .query(`
+          SELECT ps.id
+          FROM parking_slots ps WITH (UPDLOCK, HOLDLOCK)
+          INNER JOIN parking_areas pa ON pa.id = ps.parking_area_id
+          INNER JOIN parking_lots pl ON pl.id = pa.parking_lot_id
+          WHERE ps.id = @slotId
+            AND ps.status = 'AVAILABLE'
+            AND pa.vehicle_type = @vehicleType
+            AND pl.status = 'ACTIVE'
+        `);
+
+      if (slotResult.recordset.length === 0) {
+        const error = new Error('Ô đỗ không còn khả dụng');
+        error.statusCode = 409;
+        throw error;
+      }
+
+      const conflictResult = await new sql.Request(transaction)
+        .input('slotId', sql.VarChar(36), slotId)
+        .input('startTime', sql.VarChar(25), startStr)
+        .input('endTime', sql.VarChar(25), endStr)
+        .query(`
+          SELECT TOP 1 id
+          FROM bookings WITH (UPDLOCK, HOLDLOCK)
+          WHERE slot_id = @slotId
+            AND (
+              status IN ('CONFIRMED', 'CHECKED_IN')
+              OR (status = 'PENDING' AND created_at >= DATEADD(MINUTE, -15, GETDATE()))
+            )
+            AND start_time < CAST(@endTime AS DATETIME2)
+            AND end_time > CAST(@startTime AS DATETIME2)
+        `);
+
+      if (conflictResult.recordset.length > 0) {
+        const error = new Error('Ô đỗ đã có lịch đặt trùng ngày');
+        error.statusCode = 409;
+        throw error;
+      }
+
+      const subscriptionConflict = await new sql.Request(transaction)
+        .input('slotId', sql.VarChar(36), slotId)
+        .input('startTime', sql.VarChar(25), startStr)
+        .input('endTime', sql.VarChar(25), endStr)
+        .query(`
+          SELECT TOP 1 id
+          FROM service_subscriptions WITH (UPDLOCK, HOLDLOCK)
+          WHERE slot_id = @slotId
+            AND (
+              status = 'ACTIVE'
+              OR (status = 'PENDING' AND created_at >= DATEADD(MINUTE, -15, GETDATE()))
+            )
+            AND start_date < CAST(@endTime AS DATETIME2)
+            AND end_date > CAST(@startTime AS DATETIME2)
+        `);
+      if (subscriptionConflict.recordset.length > 0) {
+        const error = new Error('Ô đỗ đã được giữ cho gói thuê bao');
+        error.statusCode = 409;
+        throw error;
+      }
+
+      const pricingResult = await new sql.Request(transaction)
+        .input('slotId', sql.VarChar(36), slotId)
+        .input('vehicleType', sql.VarChar(20), vehicle.type)
+        .query(`
+          SELECT TOP 1
+            pr.daily_booking_fee
+          FROM pricing_rules pr
+          INNER JOIN parking_areas pa
+            ON pa.parking_lot_id = pr.parking_lot_id
+          INNER JOIN parking_slots ps
+            ON ps.parking_area_id = pa.id
+          WHERE ps.id = @slotId
+            AND pr.vehicle_type = @vehicleType
+        `);
+      const pricing = pricingResult.recordset[0];
+      if (!pricing || pricing.daily_booking_fee == null) {
+        throw new Error('Bãi chưa cấu hình giá đặt trước theo ngày');
+      }
+      if (!Number.isInteger(durationDays) || durationDays < 1) {
+        throw new Error('Số ngày đặt chỗ không hợp lệ');
+      }
+      const estimatedFee = Number(pricing.daily_booking_fee) * durationDays;
+      if (!Number.isFinite(estimatedFee) || estimatedFee < 0) {
+        throw new Error('Giá đặt trước theo ngày không hợp lệ');
+      }
+
+      if (!['WALLET', 'PAYOS'].includes(paymentMethod)) {
+        throw new Error('Phương thức thanh toán đặt chỗ không hợp lệ');
+      }
+      if (paymentMethod === 'PAYOS' && estimatedFee <= 0) {
+        throw new Error('Giá trị đặt chỗ phải lớn hơn 0 để thanh toán qua payOS');
+      }
+
+      const bookingStatus = paymentMethod === 'WALLET' ? 'CONFIRMED' : 'PENDING';
+
+      const result = await new sql.Request(transaction)
+        .input('userId', sql.VarChar(36), userId)
+        .input('vehicleId', sql.VarChar(36), vehicleId)
+        .input('slotId', sql.VarChar(36), slotId)
+        .input('startTime', sql.VarChar(25), startStr)
+        .input('endTime', sql.VarChar(25), endStr)
+        .input('estimatedFee', sql.Decimal(10, 2), estimatedFee)
+        .input('bookingStatus', sql.VarChar(20), bookingStatus)
+        .query(`
+          INSERT INTO bookings (
+            user_id,
+            vehicle_id,
+            slot_id,
+            start_time,
+            end_time,
+            status,
+            estimated_fee
+          )
+          OUTPUT INSERTED.*
+          VALUES (
+            @userId,
+            @vehicleId,
+            @slotId,
+            CAST(@startTime AS DATETIME2),
+            CAST(@endTime AS DATETIME2),
+            @bookingStatus,
+            @estimatedFee
+          )
+        `);
+
+      const booking = result.recordset[0];
+      const walletRepository = require('./wallet.repository');
+      if (paymentMethod === 'WALLET' && estimatedFee > 0) {
+        await walletRepository.deductBalanceInTransaction(
+          transaction,
+          userId,
+          estimatedFee,
+          `Thanh toán đặt chỗ ${booking.id}`
+        );
+      }
+
+      const paymentResult = await new sql.Request(transaction)
+        .input('userId', sql.VarChar(36), userId)
+        .input('amount', sql.Decimal(10, 2), estimatedFee)
+        .input('method', sql.VarChar(30), paymentMethod)
+        .input('bookingId', sql.VarChar(36), booking.id)
+        .input('paymentStatus', sql.VarChar(20), paymentMethod === 'WALLET' ? 'PAID' : 'PENDING')
+        .query(`
+          INSERT INTO payments (
+            user_id, type, amount, status, method, booking_id
+          )
+          OUTPUT INSERTED.id
+          VALUES (
+            @userId, 'BOOKING', @amount, @paymentStatus, @method, @bookingId
+          )
+        `);
+
+      if (paymentMethod === 'WALLET') {
+        const invoiceNumber = `INV-${booking.id.replace(/-/g, '').slice(0, 20).toUpperCase()}`;
+        await new sql.Request(transaction)
+          .input('invoiceNumber', sql.VarChar(50), invoiceNumber)
+          .input('userId', sql.VarChar(36), userId)
+          .input('paymentId', sql.VarChar(36), paymentResult.recordset[0].id)
+          .input('amount', sql.Decimal(10, 2), estimatedFee)
+          .query(`
+            INSERT INTO invoices (invoice_number, user_id, payment_id, amount)
+            VALUES (@invoiceNumber, @userId, @paymentId, @amount)
+          `);
+      }
+
+      await transaction.commit();
+      transactionStarted = false;
+      return {
+        ...booking,
+        payment_id: paymentResult.recordset[0].id,
+        payment_method: paymentMethod,
+        payment_status: paymentMethod === 'WALLET' ? 'PAID' : 'PENDING',
+      };
+    } catch (error) {
+      if (transactionStarted) {
+        try {
+          await transaction.rollback();
+        } catch (rollbackError) {
+          console.error('Booking transaction rollback error:', rollbackError);
+        }
+      }
+      throw error;
+    }
+  }
+
+  async findBookingById(bookingId) {
+    const pool = await poolPromise;
+    const query = `SELECT * FROM bookings WHERE id = @bookingId`;
+    const result = await pool.request()
+      .input('bookingId', sql.VarChar(36), bookingId)
+      .query(query);
+
+    return result.recordset[0];
+  }
+
+  async cancelBooking(bookingId, userId) {
+    const pool = await poolPromise;
+    const transaction = new sql.Transaction(pool);
+    await transaction.begin();
+    try {
+      const result = await new sql.Request(transaction)
         .input('bookingId', sql.VarChar(36), bookingId)
         .input('userId', sql.VarChar(36), userId)
         .query(`
-          UPDATE bookings SET status = 'CANCELLED'
-          WHERE id = @bookingId AND user_id = @userId AND status = 'PENDING';
-          UPDATE payments SET status = 'CANCELLED'
-          WHERE booking_id = @bookingId AND status = 'PENDING';
+          UPDATE bookings
+          SET status = 'CANCELLED'
+          OUTPUT INSERTED.*
+          WHERE id = @bookingId AND user_id = @userId
+            AND status IN ('PENDING', 'CONFIRMED');
         `);
+      const cancelled = result.recordset[0];
+      await transaction.commit();
+      return cancelled;
+    } catch (error) {
+      await transaction.rollback();
+      throw error;
     }
+  }
 
-    async getBookingHistory(userId){
-      const pool = await poolPromise;
-      const query = `SELECT
-          b.id,
-          b.user_id,
-          b.vehicle_id,
-          b.slot_id,
-          b.start_time,
-          b.end_time,
-          b.status,
-          b.created_at,
-          b.estimated_fee,
-          ps.code AS slot_code,
-          pa.name AS area_name,
-          pl.name AS lot_name,
-          ISNULL(v.plate_number, N'BICYCLE') AS plate_number,
-          v.type AS vehicle_type,
-          p.status AS payment_status,
-          p.method AS payment_method
+  async cancelUnlinkedPendingBooking(bookingId, userId) {
+    const pool = await poolPromise;
+    await pool.request()
+      .input('bookingId', sql.VarChar(36), bookingId)
+      .input('userId', sql.VarChar(36), userId)
+      .query(`
+        UPDATE bookings SET status = 'CANCELLED'
+        WHERE id = @bookingId AND user_id = @userId AND status = 'PENDING';
+        UPDATE payments SET status = 'CANCELLED'
+        WHERE booking_id = @bookingId AND status = 'PENDING';
+      `);
+  }
+
+  async getBookingHistory(userId) {
+    const pool = await poolPromise;
+    const query = `
+      SELECT
+        b.id,
+        b.user_id,
+        b.vehicle_id,
+        b.slot_id,
+        b.start_time,
+        b.end_time,
+        b.status,
+        b.created_at,
+        b.estimated_fee,
+        ps.code AS slot_code,
+        pa.name AS area_name,
+        pl.name AS lot_name,
+        ISNULL(v.plate_number, N'BICYCLE') AS plate_number,
+        v.type AS vehicle_type,
+        p.status AS payment_status,
+        p.method AS payment_method
       FROM bookings b
       JOIN parking_slots ps ON b.slot_id = ps.id
       JOIN parking_areas pa ON ps.parking_area_id = pa.id
@@ -364,10 +389,13 @@ class BookingRepository{
       JOIN vehicles v ON b.vehicle_id = v.id
       LEFT JOIN payments p ON p.booking_id = b.id
       WHERE b.user_id = @userId
-      ORDER BY b.created_at DESC;`;
-      const result = await pool.request().input('userId',sql.VarChar(36),userId).query(query);
-      return result.recordset;
-    }
+      ORDER BY b.created_at DESC;
+    `;
+    const result = await pool.request()
+      .input('userId', sql.VarChar(36), userId)
+      .query(query);
+    return result.recordset;
+  }
 
   // 1. Lấy danh sách đặt chỗ toàn hệ thống (Staff lọc theo date, Admin lọc tất cả)
   async findAllBookings({ date, status, search, lotId }) {
@@ -476,19 +504,22 @@ class BookingRepository{
       }
 
       // Kiểm tra ô mới không bị trùng lịch đặt trong khoảng thời gian của đơn này
+      const startStr = toSqlLocalDateTime(booking.start_time);
+      const endStr = toSqlLocalDateTime(booking.end_time);
+
       const conflictRes = await new sql.Request(transaction)
         .input('newSlotId', sql.VarChar(36), newSlotId)
         .input('bookingId', sql.VarChar(36), bookingId)
-        .input('startTime', sql.DateTime2, booking.start_time)
-        .input('endTime', sql.DateTime2, booking.end_time)
+        .input('startTime', sql.VarChar(25), startStr)
+        .input('endTime', sql.VarChar(25), endStr)
         .query(`
           SELECT TOP 1 id
           FROM bookings
           WHERE slot_id = @newSlotId
             AND id <> @bookingId
             AND status IN ('PENDING', 'CONFIRMED', 'CHECKED_IN')
-            AND start_time < @endTime
-            AND end_time > @startTime
+            AND start_time < CAST(@endTime AS DATETIME2)
+            AND end_time > CAST(@startTime AS DATETIME2)
         `);
 
       if (conflictRes.recordset.length > 0) {
@@ -515,7 +546,7 @@ class BookingRepository{
     }
   }
 
-  // 3. Staff xác nhận Check-in cho khách đặt chỗ trước
+  // 3. Staff xác nhận Check-in cho khách đặt chỗ trước (kèm ghi access_logs)
   async checkInBooking(bookingId) {
     const pool = await poolPromise;
     const transaction = new sql.Transaction(pool);
@@ -531,10 +562,12 @@ class BookingRepository{
             b.vehicle_id,
             b.slot_id,
             b.status,
+            v.plate_number,
             p.status AS payment_status,
             ps.status AS slot_status,
             pa.parking_lot_id
           FROM bookings b WITH (UPDLOCK, HOLDLOCK)
+          JOIN vehicles v ON b.vehicle_id = v.id
           JOIN parking_slots ps WITH (UPDLOCK, HOLDLOCK) ON b.slot_id = ps.id
           JOIN parking_areas pa ON pa.id = ps.parking_area_id
           LEFT JOIN payments p ON p.booking_id = b.id
@@ -589,6 +622,16 @@ class BookingRepository{
           VALUES (@parkingLotId, @vehicleId, @slotId, @bookingId, GETDATE(), 'ACTIVE')
         `);
 
+      // Ghi nhận lịch sử vào bãi vào bảng access_logs
+      await new sql.Request(transaction)
+        .input('userId', sql.VarChar(36), booking.user_id)
+        .input('plateNumber', sql.VarChar(20), booking.plate_number || 'BICYCLE')
+        .input('reason', sql.NVarChar(255), 'Nhân viên xác nhận nhận chỗ đặt trước')
+        .query(`
+          INSERT INTO access_logs (user_id, plate_number, direction, method, result, reason, timestamp)
+          VALUES (@userId, @plateNumber, 'CHECK_IN', 'MANUAL_ENTRY', 'ALLOW', @reason, GETDATE())
+        `);
+
       await transaction.commit();
       return updatedBooking.recordset[0];
     } catch (error) {
@@ -597,7 +640,7 @@ class BookingRepository{
     }
   }
 
-  // 4. Staff Check-out đơn đặt chỗ & Tính phí đỗ quá giờ (nếu exit_time > end_time)
+  // 4. Staff Check-out đơn đặt chỗ (Hỗ trợ ra/vào nhiều lần + ghi access_logs)
   async checkOutBooking(bookingId, paymentMethod = 'CASH') {
     const pool = await poolPromise;
     const transaction = new sql.Transaction(pool);
@@ -610,8 +653,10 @@ class BookingRepository{
           SELECT 
             b.id, b.user_id, b.vehicle_id, b.slot_id, b.end_time, b.status,
             v.type AS vehicle_type,
+            v.plate_number,
             pa.parking_lot_id,
-            DATEDIFF(MINUTE, b.end_time, GETDATE()) AS overstay_minutes
+            DATEDIFF(MINUTE, b.end_time, GETDATE()) AS overstay_minutes,
+            CASE WHEN GETDATE() < b.end_time THEN 1 ELSE 0 END AS is_still_valid
           FROM bookings b WITH (UPDLOCK, HOLDLOCK)
           JOIN vehicles v ON b.vehicle_id = v.id
           JOIN parking_slots ps ON b.slot_id = ps.id
@@ -645,12 +690,14 @@ class BookingRepository{
         overstayFee = overstayHours * hourlyPenaltyRate;
       }
 
-      // Hoàn tất booking và giải phóng ô đỗ
+      const nextBookingStatus = booking.is_still_valid === 1 ? 'CONFIRMED' : 'COMPLETED';
+
       const updatedBooking = await new sql.Request(transaction)
         .input('bookingId', sql.VarChar(36), bookingId)
+        .input('nextStatus', sql.VarChar(20), nextBookingStatus)
         .query(`
           UPDATE bookings
-          SET status = 'COMPLETED'
+          SET status = @nextStatus
           OUTPUT INSERTED.*
           WHERE id = @bookingId
         `);
@@ -659,7 +706,7 @@ class BookingRepository{
         .input('slotId', sql.VarChar(36), booking.slot_id)
         .query(`UPDATE parking_slots SET status = 'AVAILABLE' WHERE id = @slotId`);
 
-      // Cập nhật phiên parking_sessions (total_fee lưu số tiền đỗ lố phát sinh)
+      // Cập nhật phiên parking_sessions
       const sessionRes = await new sql.Request(transaction)
         .input('bookingId', sql.VarChar(36), bookingId)
         .input('overstayFee', sql.Decimal(10, 2), overstayFee)
@@ -672,7 +719,7 @@ class BookingRepository{
           WHERE booking_id = @bookingId AND status = 'ACTIVE'
         `);
 
-      // Nếu có phát sinh tiền đỗ lố -> lưu vào bảng payments gắn với session_id
+      // Nếu có phát sinh tiền đỗ lố -> lưu vào bảng payments
       const sessionId = sessionRes.recordset[0]?.id;
       if (overstayFee > 0 && sessionId) {
         await new sql.Request(transaction)
@@ -686,11 +733,26 @@ class BookingRepository{
           `);
       }
 
+      // Ghi nhận lịch sử ra bãi vào bảng access_logs
+      const exitReason = overstayFee > 0
+        ? `Check-out đặt chỗ trước (Phụ thu quá giờ: ${overstayFee.toLocaleString('vi-VN')}đ)`
+        : 'Nhân viên xác nhận trả chỗ đặt trước';
+
+      await new sql.Request(transaction)
+        .input('userId', sql.VarChar(36), booking.user_id)
+        .input('plateNumber', sql.VarChar(20), booking.plate_number || 'BICYCLE')
+        .input('reason', sql.NVarChar(255), exitReason)
+        .query(`
+          INSERT INTO access_logs (user_id, plate_number, direction, method, result, reason, timestamp)
+          VALUES (@userId, @plateNumber, 'CHECK_OUT', 'MANUAL_ENTRY', 'ALLOW', @reason, GETDATE())
+        `);
+
       await transaction.commit();
       return {
         booking: updatedBooking.recordset[0],
         overstayHours,
-        overstayFee
+        overstayFee,
+        canReEnter: booking.is_still_valid === 1
       };
     } catch (error) {
       await transaction.rollback();
@@ -712,35 +774,35 @@ class BookingRepository{
     return result.recordset[0];
   }
 
-    async expireOverdueBookings() {
-      const pool = await poolPromise;
-      const query = `
-        UPDATE bookings
-        SET status = 'EXPIRED'
-        OUTPUT INSERTED.id, INSERTED.user_id, INSERTED.status
-        WHERE status IN ('PENDING', 'CONFIRMED')
-          AND end_time < GETDATE();
-      `;
-      const result = await pool.request().query(query);
-      return result.recordset;
-    }
+  async expireOverdueBookings() {
+    const pool = await poolPromise;
+    const query = `
+      UPDATE bookings
+      SET status = 'EXPIRED'
+      OUTPUT INSERTED.id, INSERTED.user_id, INSERTED.status
+      WHERE status IN ('PENDING', 'CONFIRMED')
+        AND end_time < GETDATE();
+    `;
+    const result = await pool.request().query(query);
+    return result.recordset;
+  }
 
-    async expireUnpaidBookings() {
-      const pool = await poolPromise;
-      const result = await pool.request().query(`
-        UPDATE b
-        SET status = 'CANCELLED'
-        OUTPUT INSERTED.id
-        FROM bookings b
-        WHERE b.status = 'PENDING'
-          AND b.created_at < DATEADD(MINUTE, -15, GETDATE())
-          AND NOT EXISTS (
-            SELECT 1 FROM payments p
-            WHERE p.booking_id = b.id AND p.status = 'PAID'
-          );
-      `);
-      return result.recordsets[0] || [];
-    }
-
+  async expireUnpaidBookings() {
+    const pool = await poolPromise;
+    const result = await pool.request().query(`
+      UPDATE b
+      SET status = 'CANCELLED'
+      OUTPUT INSERTED.id
+      FROM bookings b
+      WHERE b.status = 'PENDING'
+        AND b.created_at < DATEADD(MINUTE, -15, GETDATE())
+        AND NOT EXISTS (
+          SELECT 1 FROM payments p
+          WHERE p.booking_id = b.id AND p.status = 'PAID'
+        );
+    `);
+    return result.recordsets[0] || [];
+  }
 }
- module.exports = new BookingRepository();
+
+module.exports = new BookingRepository();

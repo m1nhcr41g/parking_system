@@ -118,8 +118,8 @@ const buildDailyRange = (startDateStr, durationDays) => {
   if (!y || !m || !d) return null;
 
   const days = Math.max(1, Number(durationDays || 1));
-  const start = new Date(y, m - 1, d, 7, 0, 0);
-  const end = new Date(y, m - 1, d + (days - 1), 23, 59, 0);
+  const start = new Date(y, m - 1, d, 6, 0, 0);
+  const end = new Date(y, m - 1, d + (days - 1), 23, 0, 0);
 
   return { start, end, days };
 };

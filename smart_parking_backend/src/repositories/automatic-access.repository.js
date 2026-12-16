@@ -240,7 +240,7 @@ async function checkIn({ parking_lot_id, method, plate_number, secure_token }) {
     const accessLogRequest = new sql.Request(transaction);
     await accessLogRequest
       .input("userId", sql.VarChar(36), userId)
-      .input("plate", sql.VarChar(20), vehicle.plate_number)
+      .input("plate", sql.VarChar(20), vehicle.plate_number || "BICYCLE")
       .input("method", sql.VarChar(20), method)
       .query(`
         INSERT INTO access_logs (
@@ -271,12 +271,7 @@ async function checkIn({ parking_lot_id, method, plate_number, secure_token }) {
 }
 
 
-async function checkOut({
-  method,
-  plate_number,
-  secure_token,
-  payment_method
-}) {
+async function checkOut({method, plate_number, secure_token, payment_method}) {
   const pool = await poolPromise;
   const transaction = new sql.Transaction(pool);
 
@@ -449,10 +444,9 @@ async function checkOut({
       0,
       timeResult.recordset[0].duration_minutes
     );
-    const overtimeMinutes = Math.max(
-      0,
-      Number(timeResult.recordset[0].overtime_minutes || 0)
-    );
+    const rawOvertimeMinutes = Number(timeResult.recordset[0].overtime_minutes || 0);
+    // Ân hạn 15 phút cho khách đặt chỗ / vé tháng
+    const overtimeMinutes = rawOvertimeMinutes > 15 ? rawOvertimeMinutes : 0;
 
     const hours = Math.max(1, Math.ceil(durationMinutes / 60));
     const days = Math.max(1, Math.ceil(hours / 24));
@@ -486,11 +480,18 @@ async function checkOut({
       throw new Error("SESSION_ALREADY_COMPLETED");
     }
 
+    // Nếu đơn đặt chỗ vẫn còn trong hạn -> đưa về CONFIRMED để khách ra/vào nhiều lần
     if (session.booking_id) {
+      const nextBookingStatus =
+        session.booking_end_time && new Date() < new Date(session.booking_end_time)
+          ? "CONFIRMED"
+          : "COMPLETED";
+
       await new sql.Request(transaction)
         .input("bookingId", sql.VarChar(36), session.booking_id)
+        .input("nextStatus", sql.VarChar(20), nextBookingStatus)
         .query(`
-          UPDATE bookings SET status = 'COMPLETED'
+          UPDATE bookings SET status = @nextStatus
           WHERE id = @bookingId AND status = 'CHECKED_IN'
         `);
     }
@@ -585,11 +586,12 @@ if (existingPaymentResult.recordset.length > 0) {
     const logMethod = [
       "LICENSE_PLATE", "QR_CODE", "BARCODE"
     ].includes(method) ? method : "LICENSE_PLATE";
+    const resolvedPlate =
+      session.plate_number || session.guest_plate || "BICYCLE";
 
     await new sql.Request(transaction)
       .input("userId", sql.VarChar(36), session.user_id || null)
-      .input("plate", sql.VarChar(20),
-        session.plate_number || session.guest_plate)
+      .input("plate", sql.VarChar(20), resolvedPlate)
       .input("method", sql.VarChar(20), logMethod)
       .query(`
         INSERT INTO access_logs (
@@ -604,7 +606,7 @@ if (existingPaymentResult.recordset.length > 0) {
 
     return {
       session_id: session.session_id,
-      plate_number: session.plate_number || session.guest_plate,
+      plate_number: resolvedPlate,
       duration_minutes: durationMinutes,
       total_fee: totalFee,
       payment,

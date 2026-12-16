@@ -16,7 +16,8 @@ import { staffApi } from '../../api/staff.api';
 
 function formatDateTime(value) {
   if (!value) return '—';
-  const d = new Date(value);
+  const clean = String(value).replace('Z', '');
+  const d = new Date(clean);
   if (Number.isNaN(d.getTime())) return String(value);
   return d.toLocaleString('vi-VN', {
     hour: '2-digit',
@@ -43,6 +44,36 @@ function formatCurrency(amount) {
     style: 'currency',
     currency: 'VND',
   }).format(num);
+}
+
+// Kiểm tra phiên gửi xe có thuộc diện miễn phí (Đặt chỗ / Vé tháng còn hạn + 15 phút ân hạn) không
+function getSessionBillingInfo(session) {
+  if (!session) return { isReserved: false, isFreeInPeriod: false, isOverstay: false, endTime: null };
+  const isReserved = Boolean(session.booking_id || session.subscription_id);
+  const rawEnd = session.booking_end_time || session.subscription_end_date;
+
+  if (!isReserved) {
+    return { isReserved: false, isFreeInPeriod: false, isOverstay: false, endTime: null };
+  }
+
+  if (!rawEnd) {
+    return { isReserved: true, isFreeInPeriod: true, isOverstay: false, endTime: null };
+  }
+
+  const endDate = new Date(String(rawEnd).replace('Z', ''));
+  if (Number.isNaN(endDate.getTime())) {
+    return { isReserved: true, isFreeInPeriod: true, isOverstay: false, endTime: rawEnd };
+  }
+
+  const graceEnd = new Date(endDate.getTime() + 15 * 60 * 1000);
+  const isOverstay = new Date() > graceEnd;
+
+  return {
+    isReserved: true,
+    isFreeInPeriod: !isOverstay,
+    isOverstay,
+    endTime: rawEnd,
+  };
 }
 
 export default function StaffSessionsPage() {
@@ -96,8 +127,8 @@ export default function StaffSessionsPage() {
     setSubmittingCheckout(true);
     try {
       const res = await staffApi.manualCheckOut({
-        sessionId: checkingOutSession.session_id,
-        paymentMethod,
+        session_id: checkingOutSession.session_id,
+        payment_method: paymentMethod,
       });
       const receipt = res.data?.data || res.data;
       setCheckoutReceipt(receipt);
@@ -127,6 +158,8 @@ export default function StaffSessionsPage() {
       (s.session_id || '').toLowerCase().includes(q)
     );
   });
+
+  const modalBilling = getSessionBillingInfo(checkingOutSession);
 
   return (
     <div className="space-y-5">
@@ -236,9 +269,19 @@ export default function StaffSessionsPage() {
                       <div className="font-bold text-slate-900">
                         {s.plate_number || 'KHÔNG BIỂN'}
                       </div>
-                      <div className="text-xs text-slate-500">
-                        {s.vehicle_type || '—'}{' '}
-                        {s.vehicle_id ? '• Xe đăng ký' : '• Khách vãng lai'}
+                      <div className="text-xs text-slate-500 flex items-center gap-1.5 mt-0.5">
+                        <span>{s.vehicle_type || '—'}</span>
+                        {s.booking_id ? (
+                          <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold">
+                            Đặt chỗ ngày
+                          </span>
+                        ) : s.subscription_id ? (
+                          <span className="px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 font-semibold">
+                            Vé tháng
+                          </span>
+                        ) : (
+                          <span>• {s.vehicle_id ? 'Xe đăng ký' : 'Khách vãng lai'}</span>
+                        )}
                       </div>
                     </td>
                     <td className="py-3.5 px-4">
@@ -331,33 +374,64 @@ export default function StaffSessionsPage() {
                       {formatDuration(checkingOutSession.duration_minutes)}
                     </strong>
                   </div>
+                  {modalBilling.endTime && (
+                    <div>
+                      <span className="text-slate-500">Hạn đặt chỗ / vé:</span>{' '}
+                      <strong className="text-slate-800">
+                        {formatDateTime(modalBilling.endTime)}
+                      </strong>
+                    </div>
+                  )}
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    Phương thức thanh toán
-                  </label>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    {[
-                      { value: 'CASH', label: 'Tiền mặt (CASH)' },
-                      { value: 'WALLET', label: 'Ví / Khác (WALLET)' },
-                    ].map((m) => (
-                      <button
-                        key={m.value}
-                        type="button"
-                        onClick={() => setPaymentMethod(m.value)}
-                        className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg border text-xs font-semibold cursor-pointer ${
-                          paymentMethod === m.value
-                            ? 'bg-[#2563EB] text-white border-[#2563EB]'
-                            : 'bg-white text-slate-700 border-slate-300'
-                        }`}
-                      >
-                        <CreditCard className="w-3.5 h-3.5" />
-                        <span>{m.label}</span>
-                      </button>
-                    ))}
+                {modalBilling.isFreeInPeriod ? (
+                  <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 space-y-1">
+                    <div className="font-bold">
+                      {checkingOutSession.booking_id
+                        ? 'Khách đặt chỗ trước trong hạn — Không phát sinh phí (0 ₫)'
+                        : 'Khách vé tháng còn hiệu lực — Không phát sinh phí (0 ₫)'}
+                    </div>
+                    <div>
+                      Bấm hoàn tất để kết thúc phiên và giải phóng ô đỗ.
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <>
+                    {modalBilling.isOverstay && (
+                      <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800">
+                        Xe rời bãi quá giờ đăng ký (sau 15 phút ân hạn). Hệ thống sẽ tự động tính phụ phí quá giờ.
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                        {modalBilling.isOverstay
+                          ? 'Phương thức thanh toán phụ phí quá giờ'
+                          : 'Phương thức thanh toán'}
+                      </label>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        {[
+                          { value: 'CASH', label: 'Tiền mặt (CASH)' },
+                          { value: 'WALLET', label: 'Ví / Khác (WALLET)' },
+                        ].map((m) => (
+                          <button
+                            key={m.value}
+                            type="button"
+                            onClick={() => setPaymentMethod(m.value)}
+                            className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg border text-xs font-semibold cursor-pointer ${
+                              paymentMethod === m.value
+                                ? 'bg-[#2563EB] text-white border-[#2563EB]'
+                                : 'bg-white text-slate-700 border-slate-300'
+                            }`}
+                          >
+                            <CreditCard className="w-3.5 h-3.5" />
+                            <span>{m.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                )}
 
                 <div className="flex justify-end gap-2 pt-2">
                   <button
@@ -372,7 +446,7 @@ export default function StaffSessionsPage() {
                     disabled={submittingCheckout}
                     className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
                   >
-                    {submittingCheckout ? 'Đang tính phí & xuất...' : 'Hoàn tất Check-out'}
+                    {submittingCheckout ? 'Đang xử lý...' : 'Hoàn tất Check-out'}
                   </button>
                 </div>
               </form>
@@ -389,19 +463,21 @@ export default function StaffSessionsPage() {
                     <strong>{checkoutReceipt.plate_number}</strong>
                   </div>
                   <div>
-                    <span className="text-slate-500">Thời lượng tính phí:</span>{' '}
+                    <span className="text-slate-500">Thời lượng gửi:</span>{' '}
                     <strong>{checkoutReceipt.duration_hours} giờ</strong>
                   </div>
                   <div>
-                    <span className="text-slate-500">Tổng phí:</span>{' '}
+                    <span className="text-slate-500">Tổng phí phát sinh:</span>{' '}
                     <strong className="text-emerald-700 text-base">
                       {formatCurrency(checkoutReceipt.total_fee)}
                     </strong>
                   </div>
-                  <div>
-                    <span className="text-slate-500">Thanh toán:</span>{' '}
-                    <strong>{checkoutReceipt.payment_method}</strong> ({checkoutReceipt.payment_status})
-                  </div>
+                  {Number(checkoutReceipt.total_fee) > 0 && (
+                    <div>
+                      <span className="text-slate-500">Thanh toán:</span>{' '}
+                      <strong>{checkoutReceipt.payment_method}</strong> ({checkoutReceipt.payment_status})
+                    </div>
+                  )}
                 </div>
 
                 <button

@@ -12,6 +12,30 @@ const STATUS_BADGES = {
   CANCELLED: { label: 'Đã hủy', className: 'bg-gray-100 text-gray-500 border-gray-200' },
 };
 
+// Kiểm tra quá giờ thực tế (ân hạn 15 phút sau end_time)
+const isBookingOverstay = (booking) => {
+  if (!booking) return false;
+  if (booking.is_overstay === 1) {
+    const end = new Date(String(booking.end_time).replace('Z', ''));
+    if (!Number.isNaN(end.getTime())) {
+      return new Date() > new Date(end.getTime() + 15 * 60 * 1000);
+    }
+    return true;
+  }
+  if (!booking.end_time) return false;
+  const end = new Date(String(booking.end_time).replace('Z', ''));
+  if (Number.isNaN(end.getTime())) return false;
+  return new Date() > new Date(end.getTime() + 15 * 60 * 1000);
+};
+
+// Kiểm tra đơn còn hiệu lực để khách có thể ra/vào nhiều lần
+const isStillWithinBookingWindow = (booking) => {
+  if (!booking?.end_time) return false;
+  const end = new Date(String(booking.end_time).replace('Z', ''));
+  if (Number.isNaN(end.getTime())) return false;
+  return new Date() < end;
+};
+
 export default function StaffBookingsPage() {
   const now = new Date();
   const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -92,7 +116,12 @@ export default function StaffBookingsPage() {
   const handleConfirmCheckOut = async () => {
     try {
       const res = await bookingApi.checkOutBooking(checkoutModal.booking.id, checkoutModal.paymentMethod);
-      toast.success(res.data?.message || 'Check-out thành công');
+      const data = res.data?.data;
+      if (data?.canReEnter) {
+        toast.success('Check-out thành công. Ô đỗ vẫn được giữ cho khách trong thời hạn đặt chỗ.');
+      } else {
+        toast.success(res.data?.message || 'Check-out thành công');
+      }
       setCheckoutModal({ open: false, booking: null, paymentMethod: 'CASH' });
       fetchBookings();
     } catch (error) {
@@ -101,15 +130,19 @@ export default function StaffBookingsPage() {
   };
 
   const formatDateTime = (dt) => {
-  if (!dt) return '';
-  return new Date(String(dt).replace('Z', '')).toLocaleString('vi-VN', {
-    hour: '2-digit',
-    minute: '2-digit',
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  });
-};
+    if (!dt) return '';
+    return new Date(String(dt).replace('Z', '')).toLocaleString('vi-VN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+    });
+  };
+
+  const checkoutTarget = checkoutModal.booking;
+  const overstay = isBookingOverstay(checkoutTarget);
+  const canReEnterAfterExit = isStillWithinBookingWindow(checkoutTarget);
 
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
@@ -339,35 +372,44 @@ export default function StaffBookingsPage() {
         </div>
       )}
 
-      {/* Modal Xác nhận Check-out & Thu phí đỗ lố */}
+      {/* Modal Xác nhận Check-out */}
       {checkoutModal.open && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-xl max-w-md w-full p-6 space-y-4 shadow-xl">
             <h3 className="text-lg font-bold text-slate-800">Xác nhận trả chỗ (Check-out)</h3>
             <div className="text-sm text-slate-600 space-y-1.5 bg-slate-50 p-3 rounded-lg">
-              <div>Biển số xe: <span className="font-semibold text-slate-800">{checkoutModal.booking?.plate_number}</span></div>
-              <div>Vị trí: <span className="font-semibold text-slate-800">Ô {checkoutModal.booking?.slot_code}</span></div>
-              <div>Giờ hết hạn đăng ký: <span className="font-semibold text-slate-800">{formatDateTime(checkoutModal.booking?.end_time)}</span></div>
+              <div>Biển số xe: <span className="font-semibold text-slate-800">{checkoutTarget?.plate_number}</span></div>
+              <div>Vị trí: <span className="font-semibold text-slate-800">Ô {checkoutTarget?.slot_code}</span></div>
+              <div>Giờ hết hạn đăng ký: <span className="font-semibold text-slate-800">{formatDateTime(checkoutTarget?.end_time)}</span></div>
             </div>
 
-            {checkoutModal.booking?.is_overstay === 1 && (
-              <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800">
-                Xe đang rời bãi muộn hơn giờ đăng ký. Hệ thống sẽ tự động tính phí phụ thu theo đơn giá cố định của bãi.
+            {!overstay ? (
+              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-800 space-y-1">
+                <div className="font-semibold">Trong thời hạn đặt chỗ — Không phát sinh phí (0 ₫)</div>
+                {canReEnterAfterExit && (
+                  <div>Khách vẫn còn thời hạn giữ chỗ đến {formatDateTime(checkoutTarget?.end_time)} và có thể quay lại gửi tiếp.</div>
+                )}
               </div>
-            )}
+            ) : (
+              <>
+                <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800">
+                  Xe rời bãi muộn hơn giờ đăng ký (đã quá 15 phút ân hạn). Hệ thống sẽ tự động tính phụ phí quá giờ theo đơn giá của bãi.
+                </div>
 
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Hình thức thanh toán (nếu phát sinh phí quá giờ)</label>
-              <select
-                value={checkoutModal.paymentMethod}
-                onChange={(e) => setCheckoutModal({ ...checkoutModal, paymentMethod: e.target.value })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
-              >
-                <option value="CASH">Tiền mặt tại cổng (CASH)</option>
-                <option value="QR_CODE">Chuyển khoản QR (QR_CODE)</option>
-                <option value="WALLET">Ví SmartPay (WALLET)</option>
-              </select>
-            </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Hình thức thanh toán phí quá giờ</label>
+                  <select
+                    value={checkoutModal.paymentMethod}
+                    onChange={(e) => setCheckoutModal({ ...checkoutModal, paymentMethod: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                  >
+                    <option value="CASH">Tiền mặt tại cổng (CASH)</option>
+                    <option value="QR_CODE">Chuyển khoản QR (QR_CODE)</option>
+                    <option value="WALLET">Ví SmartPay (WALLET)</option>
+                  </select>
+                </div>
+              </>
+            )}
 
             <div className="flex justify-end gap-2 pt-2">
               <button
