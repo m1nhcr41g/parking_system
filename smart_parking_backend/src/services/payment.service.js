@@ -18,7 +18,7 @@ const markPaymentAsPaid = async ({ paymentId, orderCode }) => {
         .query(`
           SELECT TOP (1) id
           FROM payments WITH (UPDLOCK, HOLDLOCK)
-          WHERE order_code = @orderCode AND status = 'PENDING'
+          WHERE order_code = @orderCode AND status IN ('PENDING', 'CANCELLED')
           ORDER BY created_at ASC, id ASC;
         `);
       targetPaymentId = pendingPayment.recordset[0]?.id;
@@ -31,8 +31,9 @@ const markPaymentAsPaid = async ({ paymentId, orderCode }) => {
         .query(`
           UPDATE payments
           SET status = 'PAID'
-          OUTPUT INSERTED.user_id, INSERTED.amount, INSERTED.type, INSERTED.status
-          WHERE id = @paymentId AND status = 'PENDING';
+          OUTPUT INSERTED.id, INSERTED.user_id, INSERTED.amount, INSERTED.type,
+                 INSERTED.status, INSERTED.booking_id, INSERTED.subscription_id
+          WHERE id = @paymentId AND status IN ('PENDING', 'CANCELLED');
         `);
 
       const paidPayment = updateResult.recordset[0];
@@ -49,6 +50,62 @@ const markPaymentAsPaid = async ({ paymentId, orderCode }) => {
             Number(paidPayment.amount),
             `Nạp tiền qua payOS (Mã đơn: ${orderCode || targetPaymentId})`
           );
+        } else if (paidPayment.type === 'BOOKING') {
+          const bookingResult = await new sql.Request(transaction)
+            .input('bookingId', sql.VarChar(36), paidPayment.booking_id)
+            .query(`
+              UPDATE bookings
+              SET status = 'CONFIRMED'
+              WHERE id = @bookingId AND status = 'PENDING';
+            `);
+          if (bookingResult.rowsAffected[0] !== 1) {
+            await new sql.Request(transaction)
+              .input('paymentId', sql.VarChar(36), paidPayment.id)
+              .query(`UPDATE payments SET status = 'REFUNDED' WHERE id = @paymentId`);
+            await walletRepository.topUpInTransaction(
+              transaction,
+              paidPayment.user_id,
+              Number(paidPayment.amount),
+              `Đơn đặt chỗ hết hiệu lực sau khi thanh toán (${orderCode || paidPayment.id})`
+            );
+            status = 'REFUNDED';
+          }
+        } else if (paidPayment.type === 'SUBSCRIPTION') {
+          const subscriptionResult = await new sql.Request(transaction)
+            .input('subscriptionId', sql.VarChar(36), paidPayment.subscription_id)
+            .query(`
+              UPDATE service_subscriptions
+              SET status = 'ACTIVE'
+              WHERE id = @subscriptionId AND status = 'PENDING';
+            `);
+          if (subscriptionResult.rowsAffected[0] !== 1) {
+            await new sql.Request(transaction)
+              .input('paymentId', sql.VarChar(36), paidPayment.id)
+              .query(`UPDATE payments SET status = 'REFUNDED' WHERE id = @paymentId`);
+            await walletRepository.topUpInTransaction(
+              transaction,
+              paidPayment.user_id,
+              Number(paidPayment.amount),
+              `Thuê bao hết hiệu lực sau khi thanh toán (${orderCode || paidPayment.id})`
+            );
+            status = 'REFUNDED';
+          }
+        }
+
+        if (
+          status === 'PAID' &&
+          ['BOOKING', 'SUBSCRIPTION'].includes(paidPayment.type)
+        ) {
+          const invoiceNumber = `INV-${paidPayment.id.replace(/-/g, '').slice(0, 20).toUpperCase()}`;
+          await new sql.Request(transaction)
+            .input('invoiceNumber', sql.VarChar(50), invoiceNumber)
+            .input('userId', sql.VarChar(36), paidPayment.user_id)
+            .input('paymentId', sql.VarChar(36), paidPayment.id)
+            .input('amount', sql.Decimal(10, 2), paidPayment.amount)
+            .query(`
+              INSERT INTO invoices (invoice_number, user_id, payment_id, amount)
+              VALUES (@invoiceNumber, @userId, @paymentId, @amount)
+            `);
         }
       } else {
         const currentPayment = await new sql.Request(transaction)
@@ -112,6 +169,54 @@ const createPaymentLink = async (userId, { amount, description, orderCode }) => 
   };
 };
 
+const createPaymentLinkForPendingPayment = async (
+  userId,
+  { paymentId, amount, description, flow }
+) => {
+  const orderCode = Number(
+    `${Date.now()}${Math.floor(Math.random() * 100).toString().padStart(2, '0')}`
+  );
+  const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
+  const resultQuery = flow ? `?flow=${encodeURIComponent(flow)}` : '';
+  const paymentData = {
+    orderCode,
+    amount: Number(amount),
+    description: description || 'Thanh toan dich vu SmartParking',
+    cancelUrl: `${frontendUrl}/payment/cancel${resultQuery}`,
+    returnUrl: `${frontendUrl}/payment/success${resultQuery}`,
+  };
+  const linkData =
+    typeof payOS.createPaymentLink === 'function'
+      ? await payOS.createPaymentLink(paymentData)
+      : await payOS.paymentRequests.create(paymentData);
+
+  const pool = await poolPromise;
+  const updateResult = await pool.request()
+    .input('paymentId', sql.VarChar(36), paymentId)
+    .input('userId', sql.VarChar(36), userId)
+    .input('orderCode', sql.BigInt, orderCode)
+    .query(`
+      UPDATE payments
+      SET order_code = @orderCode, method = 'PAYOS'
+      WHERE id = @paymentId AND user_id = @userId AND status = 'PENDING';
+      SELECT @@ROWCOUNT AS affected;
+    `);
+  if (updateResult.recordset[0].affected !== 1) {
+    throw new Error('Không thể liên kết giao dịch payOS với đơn dịch vụ');
+  }
+
+  return {
+    checkoutUrl: linkData.checkoutUrl,
+    qrCode: linkData.qrCode,
+    orderCode,
+    amount: Number(amount),
+    description: paymentData.description,
+    accountNumber: linkData.accountNumber,
+    accountName: linkData.accountName,
+    bin: linkData.bin,
+  };
+};
+
 const getPaymentStatus = async (userId, orderCode) => {
   const numericOrderCode = Number(orderCode);
   if (!Number.isFinite(numericOrderCode)) {
@@ -154,23 +259,39 @@ const getPaymentStatus = async (userId, orderCode) => {
         (await markPaymentAsPaid({ paymentId: payment.id, orderCode: numericOrderCode })) ||
         payment.status;
     } else if (linkInfo?.status === 'CANCELLED') {
-      const cancelResult = await pool
-        .request()
-        .input('paymentId', sql.VarChar(36), payment.id)
-        .query(`
-          UPDATE payments
-          SET status = 'CANCELLED'
-          OUTPUT INSERTED.status
-          WHERE id = @paymentId AND status = 'PENDING';
-        `);
-      if (cancelResult.recordset[0]) {
-        payment.status = cancelResult.recordset[0].status;
-      } else {
-        const currentPayment = await pool
-          .request()
+      const transaction = new sql.Transaction(pool);
+      await transaction.begin();
+      try {
+        const cancelResult = await new sql.Request(transaction)
           .input('paymentId', sql.VarChar(36), payment.id)
-          .query('SELECT status FROM payments WHERE id = @paymentId;');
-        payment.status = currentPayment.recordset[0]?.status || payment.status;
+          .query(`
+            UPDATE payments
+            SET status = 'CANCELLED'
+            OUTPUT INSERTED.status, INSERTED.type,
+                   INSERTED.booking_id, INSERTED.subscription_id
+            WHERE id = @paymentId AND status = 'PENDING';
+          `);
+        const cancelledPayment = cancelResult.recordset[0];
+        if (cancelledPayment?.type === 'BOOKING') {
+          await new sql.Request(transaction)
+            .input('bookingId', sql.VarChar(36), cancelledPayment.booking_id)
+            .query(`
+              UPDATE bookings SET status = 'CANCELLED'
+              WHERE id = @bookingId AND status = 'PENDING';
+            `);
+        } else if (cancelledPayment?.type === 'SUBSCRIPTION') {
+          await new sql.Request(transaction)
+            .input('subscriptionId', sql.VarChar(36), cancelledPayment.subscription_id)
+            .query(`
+              UPDATE service_subscriptions SET status = 'CANCELLED'
+              WHERE id = @subscriptionId AND status = 'PENDING';
+            `);
+        }
+        await transaction.commit();
+        payment.status = cancelledPayment?.status || payment.status;
+      } catch (error) {
+        await transaction.rollback();
+        throw error;
       }
     }
   }
@@ -290,6 +411,7 @@ const getInvoiceDetail = async (userId, invoiceId) => {
 
 module.exports = {
   createPaymentLink,
+  createPaymentLinkForPendingPayment,
   getPaymentStatus,
   handleWebhook,
   getPaymentHistory,

@@ -13,11 +13,11 @@ import {
   Trash2,
   Wrench,
   CheckCircle2,
-  AlertCircle,
   X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { adminApi } from '../../api/admin.api';
+import ParkingLayoutEditor from './ParkingLayoutEditor';
 
 const VEHICLE_LABELS = {
   CAR: { label: 'Ô tô', icon: Car, badge: 'bg-blue-50 text-[#1D4ED8] border-blue-200' },
@@ -46,6 +46,34 @@ const SLOT_STATUS_STYLE = {
     card: 'bg-slate-100 border-slate-300 text-slate-600 hover:border-slate-400',
     dot: 'bg-slate-500',
   },
+  DISABLED: {
+    label: 'Ngừng hoạt động',
+    card: 'bg-slate-200 border-slate-300 text-slate-500',
+    dot: 'bg-slate-400',
+  },
+};
+
+const getSlotPositions = (areaSlots, columns) => {
+  const occupied = new Set();
+  const positions = new Map();
+  let nextIndex = 0;
+
+  areaSlots.forEach((slot) => {
+    let x = Number.isInteger(Number(slot.layout_x)) ? Number(slot.layout_x) : -1;
+    let y = Number.isInteger(Number(slot.layout_y)) ? Number(slot.layout_y) : -1;
+    let key = `${x}:${y}`;
+    if (x < 0 || x >= columns || y < 0 || occupied.has(key)) {
+      do {
+        x = nextIndex % columns;
+        y = Math.floor(nextIndex / columns);
+        nextIndex += 1;
+        key = `${x}:${y}`;
+      } while (occupied.has(key));
+    }
+    occupied.add(key);
+    positions.set(String(slot.id), { x, y });
+  });
+  return positions;
 };
 
 export default function ParkingManagementPage() {
@@ -80,15 +108,7 @@ export default function ParkingManagementPage() {
     vehicleType: 'CAR',
   });
 
-  // Modal Tạo ô đỗ
-  const [slotModalOpen, setSlotModalOpen] = useState(false);
-  const [slotMode, setSlotMode] = useState('BATCH');
-  const [slotForm, setSlotForm] = useState({
-    parkingAreaId: '',
-    code: '',
-    prefix: 'A-',
-    count: 1,
-  });
+  const [layoutEditorOpen, setLayoutEditorOpen] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
 
@@ -96,17 +116,6 @@ export default function ParkingManagementPage() {
     () => lots.find((l) => String(l.id) === String(selectedLotId)) || null,
     [lots, selectedLotId]
   );
-
-  const targetSlotAreaInfo = useMemo(() => {
-    const area = areas.find((a) => String(a.id) === String(slotForm.parkingAreaId));
-    if (!area) return { area: null, created: 0, capacity: 0, remaining: 0 };
-    const created = slots.filter(
-      (s) => String(s.parking_area_id) === String(area.id)
-    ).length;
-    const capacity = Number(area.capacity) || 0;
-    const remaining = Math.max(0, capacity - created);
-    return { area, created, capacity, remaining };
-  }, [areas, slots, slotForm.parkingAreaId]);
 
   const fetchLots = async () => {
     setLoadingLots(true);
@@ -166,6 +175,33 @@ export default function ParkingManagementPage() {
     return slots.filter((s) => String(s.parking_area_id) === String(selectedAreaId));
   }, [slots, selectedAreaId]);
 
+  const areaLayouts = useMemo(() => {
+    const visibleAreas = selectedAreaId === 'ALL'
+      ? areas
+      : areas.filter((area) => String(area.id) === String(selectedAreaId));
+    return visibleAreas
+      .filter((area) => slots.some((slot) => String(slot.parking_area_id) === String(area.id)))
+      .map((area) => {
+        const areaSlots = slots.filter(
+          (slot) => String(slot.parking_area_id) === String(area.id)
+        );
+        const columns = Math.min(24, Math.max(4, Number(area.layout_columns) || 12));
+        const positions = getSlotPositions(areaSlots, columns);
+        const rows = Math.max(
+          Number(area.layout_rows) || 8,
+          ...Array.from(positions.values(), (position) => position.y + 1),
+          4
+        );
+        const slotsByPosition = new Map(
+          areaSlots.map((slot) => {
+            const position = positions.get(String(slot.id));
+            return [`${position.x}:${position.y}`, slot];
+          })
+        );
+        return { area, areaSlots, columns, rows, slotsByPosition };
+      });
+  }, [areas, slots, selectedAreaId]);
+
   const slotStats = useMemo(() => {
     return filteredSlots.reduce(
       (acc, s) => {
@@ -188,19 +224,23 @@ export default function ParkingManagementPage() {
     setLotModalOpen(true);
   };
 
-  const openEditLot = (lot) => {
+  const openEditLot = async (lot) => {
     setEditingLot(lot);
+    setSelectedLotId(String(lot.id));
     setLotForm({
       name: lot.name || '',
       address: lot.address || '',
       openingHours: lot.opening_hours || '24/7',
       status: lot.status || 'ACTIVE',
     });
-    setLotModalOpen(true);
+    if (String(selectedLotId) !== String(lot.id)) {
+      await fetchLotDetails(lot.id);
+    }
+    setLayoutEditorOpen(true);
   };
 
   const handleSaveLot = async (e) => {
-    e.preventDefault();
+    e?.preventDefault();
     if (!lotForm.name.trim() || !lotForm.address.trim()) {
       toast.error('Vui lòng nhập tên và địa chỉ bãi đỗ');
       return;
@@ -312,97 +352,6 @@ export default function ParkingManagementPage() {
       fetchLotDetails(selectedLotId);
     } catch (error) {
       toast.error(error.response?.data?.message || 'Không thể xóa khu vực đang chứa ô đỗ');
-    }
-  };
-
-  // --- XỬ LÝ Ô ĐỖ ---
-  const openCreateSlotModal = () => {
-    if (areas.length === 0) {
-      toast.error('Vui lòng tạo ít nhất 1 khu vực trước khi thêm ô đỗ');
-      return;
-    }
-    const defaultAreaId =
-      selectedAreaId !== 'ALL' ? selectedAreaId : areas[0]?.id || '';
-    const targetArea = areas.find((a) => String(a.id) === String(defaultAreaId));
-    const createdCount = slots.filter(
-      (s) => String(s.parking_area_id) === String(defaultAreaId)
-    ).length;
-    const rem = Math.max(0, (Number(targetArea?.capacity) || 0) - createdCount);
-
-    setSlotMode('BATCH');
-    setSlotForm({
-      parkingAreaId: defaultAreaId,
-      code: '',
-      prefix: 'A-',
-      count: rem > 0 ? Math.min(rem, 10) : 1,
-    });
-    setSlotModalOpen(true);
-  };
-
-  const handleAreaChangeInSlotModal = (newAreaId) => {
-    const targetArea = areas.find((a) => String(a.id) === String(newAreaId));
-    const createdCount = slots.filter(
-      (s) => String(s.parking_area_id) === String(newAreaId)
-    ).length;
-    const rem = Math.max(0, (Number(targetArea?.capacity) || 0) - createdCount);
-
-    setSlotForm((prev) => ({
-      ...prev,
-      parkingAreaId: newAreaId,
-      count: rem > 0 ? Math.min(prev.count, rem) : 1,
-    }));
-  };
-
-  const handleSaveSlots = async (e) => {
-    e.preventDefault();
-    if (!slotForm.parkingAreaId) {
-      toast.error('Vui lòng chọn khu vực');
-      return;
-    }
-
-    const { remaining, capacity, area } = targetSlotAreaInfo;
-    if (remaining <= 0) {
-      toast.error(
-        `Khu vực "${area?.name}" đã đạt sức chứa tối đa (${capacity} ô). Hãy tăng sức chứa hoặc xóa bớt ô cũ.`
-      );
-      return;
-    }
-
-    const requestCount = slotMode === 'SINGLE' ? 1 : Number(slotForm.count);
-    if (requestCount <= 0 || requestCount > remaining) {
-      toast.error(
-        `Khu vực "${area?.name}" chỉ còn tạo thêm được tối đa ${remaining} ô (Sức chứa: ${capacity} ô)`
-      );
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      if (slotMode === 'SINGLE') {
-        if (!slotForm.code.trim()) {
-          toast.error('Vui lòng nhập mã ô đỗ');
-          setSubmitting(false);
-          return;
-        }
-        await adminApi.createParkingSlot({
-          parkingAreaId: slotForm.parkingAreaId,
-          code: slotForm.code.trim().toUpperCase(),
-        });
-        toast.success('Tạo ô đỗ thành công');
-      } else {
-        await adminApi.createBatchSlots({
-          parkingAreaId: slotForm.parkingAreaId,
-          prefix: slotForm.prefix.trim().toUpperCase(),
-          count: requestCount,
-        });
-        toast.success(`Đã tạo hàng loạt ${requestCount} ô đỗ`);
-      }
-      setSlotModalOpen(false);
-      fetchLotDetails(selectedLotId);
-    } catch (error) {
-      toast.error(error.response?.data?.message || 'Tạo ô đỗ thất bại');
-    } finally {
-      setSubmitting(false);
     }
   };
 
@@ -549,10 +498,10 @@ export default function ParkingManagementPage() {
                           <button
                             type="button"
                             onClick={() => openEditLot(lot)}
-                            title="Chỉnh sửa bãi đỗ"
-                            className="p-1.5 text-slate-500 hover:text-[#1D4ED8] hover:bg-white rounded-lg cursor-pointer"
+                            className="h-8 px-2.5 inline-flex items-center gap-1.5 text-[11px] font-semibold text-blue-700 hover:bg-white rounded-lg cursor-pointer"
                           >
                             <Edit3 className="w-3.5 h-3.5" />
+                            Chỉnh sửa bãi đỗ
                           </button>
                           <button
                             type="button"
@@ -729,16 +678,6 @@ export default function ParkingManagementPage() {
                       ))}
                     </select>
 
-                    {isAdmin && (
-                      <button
-                        type="button"
-                        onClick={openCreateSlotModal}
-                        className="h-8 px-3 inline-flex items-center gap-1.5 text-xs font-semibold bg-[#1D4ED8] hover:bg-blue-800 text-white rounded-lg cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        Thêm ô đỗ
-                      </button>
-                    )}
                   </div>
                 </div>
 
@@ -747,62 +686,90 @@ export default function ParkingManagementPage() {
                     Chưa có ô đỗ nào trong khu vực này.
                   </div>
                 ) : (
-                  <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2.5">
-                    {filteredSlots.map((slot) => {
-                      const st = (slot.status || 'AVAILABLE').toUpperCase();
-                      const style = SLOT_STATUS_STYLE[st] || SLOT_STATUS_STYLE.AVAILABLE;
+                  <div className="space-y-4">
+                    {areaLayouts.map(({ area, columns, rows, slotsByPosition }) => (
+                      <section key={area.id} className="space-y-2">
+                        {selectedAreaId === 'ALL' && (
+                          <h3 className="text-xs font-semibold text-slate-700">{area.name}</h3>
+                        )}
+                        <div className="overflow-x-auto rounded-lg bg-slate-50 p-3">
+                          <div
+                            className="grid gap-2.5"
+                            style={{
+                              gridTemplateColumns: `repeat(${columns}, minmax(88px, 1fr))`,
+                              gridTemplateRows: `repeat(${rows}, minmax(82px, auto))`,
+                              minWidth: `${columns * 104}px`,
+                            }}
+                          >
+                            {Array.from({ length: columns * rows }, (_, index) => {
+                              const x = index % columns;
+                              const y = Math.floor(index / columns);
+                              const slot = slotsByPosition.get(`${x}:${y}`);
+                              if (!slot) {
+                                return (
+                                  <div
+                                    key={`empty-${area.id}-${x}-${y}`}
+                                    className="min-h-[82px] rounded-lg border border-dashed border-slate-300 bg-white/70"
+                                    title={`Vị trí trống ${x + 1}, ${y + 1}`}
+                                  />
+                                );
+                              }
+                              const st = (slot.status || 'AVAILABLE').toUpperCase();
+                              const style = SLOT_STATUS_STYLE[st] || SLOT_STATUS_STYLE.AVAILABLE;
 
-                      return (
-                        <div
-                          key={slot.id}
-                          className={`group relative p-2.5 rounded-lg border transition-all ${style.card}`}
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className={`w-2 h-2 rounded-full ${style.dot}`} />
-                            <div className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-0.5">
-                              {st !== 'OCCUPIED' && (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleToggleSlotMaintenance(slot)}
-                                    title={
-                                      st === 'MAINTENANCE'
-                                        ? 'Mở hoạt động lại'
-                                        : 'Khóa bảo trì'
-                                    }
-                                    className="p-0.5 hover:bg-white/80 rounded cursor-pointer"
-                                  >
-                                    {st === 'MAINTENANCE' ? (
-                                      <CheckCircle2 className="w-3 h-3 text-emerald-700" />
-                                    ) : (
-                                      <Wrench className="w-3 h-3 text-slate-700" />
-                                    )}
-                                  </button>
-
-                                  {isAdmin && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDeleteSlot(slot)}
-                                      title="Xóa ô đỗ"
-                                      className="p-0.5 hover:bg-white/80 rounded cursor-pointer"
-                                    >
-                                      <Trash2 className="w-3 h-3 text-rose-600" />
-                                    </button>
-                                  )}
-                                </>
-                              )}
-                            </div>
+                              return (
+                                <div
+                                  key={slot.id}
+                                  className={`group relative min-h-[82px] p-2.5 rounded-lg border transition-all ${style.card}`}
+                                >
+                                  <div className="flex items-center justify-between">
+                                    <span className={`w-2 h-2 rounded-full ${style.dot}`} />
+                                    <div className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-0.5">
+                                      {st !== 'OCCUPIED' && (
+                                        <>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleToggleSlotMaintenance(slot)}
+                                            title={
+                                              st === 'MAINTENANCE'
+                                                ? 'Mở hoạt động lại'
+                                                : 'Khóa bảo trì'
+                                            }
+                                            className="p-0.5 hover:bg-white/80 rounded cursor-pointer"
+                                          >
+                                            {st === 'MAINTENANCE' ? (
+                                              <CheckCircle2 className="w-3 h-3 text-emerald-700" />
+                                            ) : (
+                                              <Wrench className="w-3 h-3 text-slate-700" />
+                                            )}
+                                          </button>
+                                          {isAdmin && (
+                                            <button
+                                              type="button"
+                                              onClick={() => handleDeleteSlot(slot)}
+                                              title="Xóa ô đỗ"
+                                              className="p-0.5 hover:bg-white/80 rounded cursor-pointer"
+                                            >
+                                              <Trash2 className="w-3 h-3 text-rose-600" />
+                                            </button>
+                                          )}
+                                        </>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <p className="font-mono font-bold text-sm mt-1.5 text-center">
+                                    {slot.code}
+                                  </p>
+                                  <p className="text-[10px] text-center opacity-80 truncate mt-0.5">
+                                    {slot.area_name || style.label}
+                                  </p>
+                                </div>
+                              );
+                            })}
                           </div>
-
-                          <p className="font-mono font-bold text-sm mt-1.5 text-center">
-                            {slot.code}
-                          </p>
-                          <p className="text-[10px] text-center opacity-80 truncate mt-0.5">
-                            {slot.area_name || style.label}
-                          </p>
                         </div>
-                      );
-                    })}
+                      </section>
+                    ))}
                   </div>
                 )}
               </div>
@@ -972,138 +939,24 @@ export default function ParkingManagementPage() {
         </div>
       )}
 
-      {isAdmin && slotModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/45 flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-white rounded-xl border border-slate-200 shadow-xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-              <h3 className="text-sm font-bold text-slate-900">Khởi tạo vị trí ô đỗ</h3>
-              <button
-                type="button"
-                onClick={() => setSlotModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveSlots} className="p-5 space-y-4 text-xs">
-              <div>
-                <label className="block font-medium text-slate-700 mb-1">Chọn khu vực *</label>
-                <select
-                  value={slotForm.parkingAreaId}
-                  onChange={(e) => handleAreaChangeInSlotModal(e.target.value)}
-                  className="w-full h-9 px-3 border border-slate-200 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
-                >
-                  {areas.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div
-                className={`p-3 rounded-lg border flex items-start gap-2 ${
-                  targetSlotAreaInfo.remaining > 0
-                    ? 'bg-blue-50/70 border-blue-200 text-slate-700'
-                    : 'bg-rose-50 border-rose-200 text-rose-800'
-                }`}
-              >
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#1D4ED8]" />
-                <div>
-                  <p className="font-semibold">
-                    Đã tạo {targetSlotAreaInfo.created} / {targetSlotAreaInfo.capacity} ô
-                  </p>
-                  <p className="text-[11px] mt-0.5">
-                    {targetSlotAreaInfo.remaining > 0
-                      ? `Bạn có thể khởi tạo thêm tối đa ${targetSlotAreaInfo.remaining} ô đỗ cho khu vực này.`
-                      : 'Khu vực đã đạt sức chứa tối đa. Hãy xóa bớt ô thừa hoặc chỉnh sửa tăng sức chứa khu vực.'}
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-lg">
-                <button
-                  type="button"
-                  onClick={() => setSlotMode('BATCH')}
-                  className={`py-1.5 font-semibold rounded-md transition-colors cursor-pointer ${
-                    slotMode === 'BATCH' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
-                  }`}
-                >
-                  Tạo hàng loạt
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSlotMode('SINGLE')}
-                  className={`py-1.5 font-semibold rounded-md transition-colors cursor-pointer ${
-                    slotMode === 'SINGLE' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
-                  }`}
-                >
-                  Tạo 1 ô đơn lẻ
-                </button>
-              </div>
-
-              {slotMode === 'BATCH' ? (
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-medium text-slate-700 mb-1">Tiền tố mã (Prefix)</label>
-                    <input
-                      type="text"
-                      value={slotForm.prefix}
-                      onChange={(e) => setSlotForm({ ...slotForm, prefix: e.target.value })}
-                      placeholder="VD: A- hoặc B1-"
-                      className="w-full h-9 px-3 font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-medium text-slate-700 mb-1">
-                      Số lượng ô (Tối đa {targetSlotAreaInfo.remaining})
-                    </label>
-                    <input
-                      type="number"
-                      min="1"
-                      max={Math.max(1, targetSlotAreaInfo.remaining)}
-                      value={slotForm.count}
-                      onChange={(e) => setSlotForm({ ...slotForm, count: e.target.value })}
-                      disabled={targetSlotAreaInfo.remaining <= 0}
-                      className="w-full h-9 px-3 font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-[#1D4ED8] disabled:bg-slate-100"
-                    />
-                  </div>
-                </div>
-              ) : (
-                <div>
-                  <label className="block font-medium text-slate-700 mb-1">Mã ô đỗ *</label>
-                  <input
-                    type="text"
-                    value={slotForm.code}
-                    onChange={(e) => setSlotForm({ ...slotForm, code: e.target.value })}
-                    placeholder="VD: A-01"
-                    disabled={targetSlotAreaInfo.remaining <= 0}
-                    className="w-full h-9 px-3 font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-[#1D4ED8] disabled:bg-slate-100"
-                  />
-                </div>
-              )}
-
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setSlotModalOpen(false)}
-                  className="h-9 px-4 font-semibold text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting || targetSlotAreaInfo.remaining <= 0}
-                  className="h-9 px-4 font-semibold bg-[#1D4ED8] hover:bg-blue-800 text-white rounded-lg cursor-pointer disabled:opacity-50"
-                >
-                  {submitting ? 'Đang khởi tạo...' : 'Tạo ô đỗ'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+      {isAdmin && layoutEditorOpen && (
+        <ParkingLayoutEditor
+          areas={areas}
+          slots={slots}
+          lot={editingLot}
+          lotForm={lotForm}
+          setLotForm={setLotForm}
+          onSaveLot={handleSaveLot}
+          savingLot={submitting}
+          initialAreaId={selectedAreaId !== 'ALL' ? selectedAreaId : areas[0]?.id}
+          onClose={() => {
+            setLayoutEditorOpen(false);
+            setEditingLot(null);
+          }}
+          onSaved={() => fetchLotDetails(selectedLotId)}
+          createBatchSlots={adminApi.createBatchSlots}
+          saveLayout={adminApi.saveParkingAreaLayout}
+        />
       )}
     </div>
   );

@@ -40,7 +40,9 @@ async function checkIn(data) {
       CREDENTIAL_INVALID: "QR/Barcode không hợp lệ hoặc đã hết hạn",
       SMARTPASS_INACTIVE: "SmartPass không hoạt động",
       SESSION_ALREADY_ACTIVE: "Phương tiện đang có phiên gửi xe",
-      NO_AVAILABLE_SLOT: "Không còn chỗ trống phù hợp"
+      NO_AVAILABLE_SLOT: "Không còn chỗ trống phù hợp",
+      RESERVATION_REQUIRED: "Xe chưa có đặt chỗ hoặc thuê bao hiệu lực; vui lòng chuyển nhân viên xử lý",
+      RESERVED_SLOT_OCCUPIED: "Ô đã đặt đang bị chiếm; nhân viên cần bố trí ô tương đương"
     };
 
     if (knownErrors[error.message]) {

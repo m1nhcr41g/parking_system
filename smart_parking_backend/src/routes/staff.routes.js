@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 
 const staffController = require("../controllers/staff.controller");
+const reservationController = require("../controllers/reservation.controller");
 
 const { authenticateToken } = require("../middlewares/auth.middleware");
 const { authorizeRoles } = require("../middlewares/role.middleware");
@@ -63,5 +64,7 @@ router.get(
     "/parking-sessions/active",
     staffController.getActiveParkingSessions
 );
+
+router.get("/bookings", reservationController.getStaffBookings);
 
 module.exports = router;

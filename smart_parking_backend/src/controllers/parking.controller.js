@@ -94,6 +94,19 @@ class ParkingController {
     }
   }
 
+  async saveParkingAreaLayout(req, res) {
+    try {
+      const layout = await adminService.saveParkingAreaLayout(req.params.id, req.body);
+      return res.status(200).json({
+        success: true,
+        message: 'Đã lưu sơ đồ khu vực',
+        data: layout,
+      });
+    } catch (error) {
+      return res.status(400).json({ success: false, message: error.message });
+    }
+  }
+
   // --- Ô ĐỖ ---
   async getSlots(req, res) {
     try {
@@ -116,8 +129,13 @@ class ParkingController {
 
   async createBatchSlots(req, res) {
     try {
-      const { parkingAreaId, prefix, count } = req.body;
-      const slots = await adminService.createBatchSlots(parkingAreaId, prefix, count);
+      const { parkingAreaId, prefix, count, startNumber } = req.body;
+      const slots = await adminService.createBatchSlots(
+        parkingAreaId,
+        prefix,
+        count,
+        startNumber
+      );
       return res.status(201).json({ success: true, message: `Tạo ${count} ô đỗ thành công!`, data: slots });
     } catch (error) {
       return res.status(400).json({ success: false, message: error.message });

@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { NavLink, Outlet, useNavigate, useLocation } from 'react-router';
 import {
   LayoutDashboard,
-  CalendarCheck,
   History,
   AlertTriangle,
   BarChart3,
@@ -11,6 +10,7 @@ import {
   Car,
   ShieldCheck,
   CreditCard,
+  CalendarDays,
   Building,
   Tags,
   LogOut,
@@ -28,12 +28,6 @@ const NAV_GROUPS = [
         path: '/admin/dashboard',
         label: 'Tổng quan & Sơ đồ bãi',
         icon: LayoutDashboard,
-      },
-      {
-        path: '/admin/bookings',
-        label: 'Quản lý Đặt chỗ',
-        icon: CalendarCheck,
-        adminOnly: true,
       },
       {
         path: '/admin/access-logs',
@@ -86,6 +80,12 @@ const NAV_GROUPS = [
   {
     title: 'Tài chính & Giao dịch',
     items: [
+      {
+        path: '/admin/bookings',
+        label: 'Đặt chỗ & Vé tháng',
+        icon: CalendarDays,
+        adminOnly: true,
+      },
       {
         path: '/admin/payments',
         label: 'Quản lý Thanh toán',

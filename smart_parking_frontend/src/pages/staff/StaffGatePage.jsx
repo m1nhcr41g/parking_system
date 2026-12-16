@@ -38,6 +38,33 @@ const SLOT_STATUS_STYLE = {
     card: 'bg-slate-100 border-slate-300 text-slate-500 opacity-75 cursor-not-allowed',
     dot: 'bg-slate-500',
   },
+  DISABLED: {
+    label: 'Ngừng hoạt động',
+    card: 'bg-slate-200 border-slate-300 text-slate-500 opacity-75 cursor-not-allowed',
+    dot: 'bg-slate-400',
+  },
+};
+
+const getSlotPositions = (slots, columns) => {
+  const occupied = new Set();
+  const positions = new Map();
+  let nextIndex = 0;
+  slots.forEach((slot) => {
+    let x = Number.isInteger(Number(slot.layout_x)) ? Number(slot.layout_x) : -1;
+    let y = Number.isInteger(Number(slot.layout_y)) ? Number(slot.layout_y) : -1;
+    let key = `${x}:${y}`;
+    if (x < 0 || x >= columns || y < 0 || occupied.has(key)) {
+      do {
+        x = nextIndex % columns;
+        y = Math.floor(nextIndex / columns);
+        nextIndex += 1;
+        key = `${x}:${y}`;
+      } while (occupied.has(key));
+    }
+    occupied.add(key);
+    positions.set(String(slot.id), { x, y });
+  });
+  return positions;
 };
 
 export default function StaffGatePage() {
@@ -173,6 +200,42 @@ export default function StaffGatePage() {
     manualInForm.vehicle_type,
     areaTypeMap,
   ]);
+
+  const displayedSlotGroups = useMemo(() => {
+    const groups = new Map();
+    displayedSlots.forEach((slot) => {
+      const areaId = String(slot.parking_area_id);
+      if (!groups.has(areaId)) groups.set(areaId, []);
+      groups.get(areaId).push(slot);
+    });
+    return Array.from(groups.entries()).map(([areaId, areaSlots]) => {
+      const area = areas.find((item) => String(item.id) === areaId);
+      const columns = Math.min(
+        24,
+        Math.max(4, Number(area?.layout_columns || areaSlots[0]?.layout_columns) || 12)
+      );
+      const positions = getSlotPositions(areaSlots, columns);
+      const rows = Math.max(
+        Number(area?.layout_rows || areaSlots[0]?.layout_rows) || 8,
+        ...Array.from(positions.values(), (position) => position.y + 1),
+        4
+      );
+      const slotsByPosition = new Map(
+        areaSlots.map((slot) => {
+          const position = positions.get(String(slot.id));
+          return [`${position.x}:${position.y}`, slot];
+        })
+      );
+      return {
+        areaId,
+        areaName: area?.name || areaSlots[0]?.area_name,
+        areaSlots,
+        columns,
+        rows,
+        slotsByPosition,
+      };
+    });
+  }, [areas, displayedSlots]);
 
   const selectedManualSlotObj = useMemo(
     () =>
@@ -855,48 +918,76 @@ export default function StaffGatePage() {
               Không có ô đỗ nào phù hợp với bộ lọc hiện tại.
             </div>
           ) : (
-            <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-8 gap-2.5">
-              {displayedSlots.map((slot) => {
-                const st = String(slot.status || 'AVAILABLE').toUpperCase();
-                const style =
-                  SLOT_STATUS_STYLE[st] || SLOT_STATUS_STYLE.AVAILABLE;
-                const canPick = mode === 'MANUAL' && st === 'AVAILABLE';
-                const isPicked =
-                  mode === 'MANUAL' &&
-                  String(manualInForm.slot_id) === String(slot.id);
+              <div className="space-y-4">
+                {displayedSlotGroups.map((group) => (
+                  <section key={group.areaId} className="space-y-2">
+                    {(selectedAreaFilter === 'ALL' || displayedSlotGroups.length > 1) && (
+                      <h3 className="text-xs font-semibold text-slate-700">{group.areaName}</h3>
+                    )}
+                    <div className="overflow-x-auto rounded-lg bg-slate-50 p-3">
+                      <div
+                        className="grid gap-2.5"
+                        style={{
+                          gridTemplateColumns: `repeat(${group.columns}, minmax(88px, 1fr))`,
+                          gridTemplateRows: `repeat(${group.rows}, minmax(82px, auto))`,
+                          minWidth: `${group.columns * 104}px`,
+                        }}
+                      >
+                        {Array.from({ length: group.columns * group.rows }, (_, index) => {
+                          const x = index % group.columns;
+                          const y = Math.floor(index / group.columns);
+                          const slot = group.slotsByPosition.get(`${x}:${y}`);
+                          if (!slot) {
+                            return (
+                              <div
+                                key={`empty-${group.areaId}-${x}-${y}`}
+                                className="min-h-[82px] rounded-lg border border-dashed border-slate-300 bg-white/70"
+                                title={`Vị trí trống ${x + 1}, ${y + 1}`}
+                              />
+                            );
+                          }
+                          const st = String(slot.status || 'AVAILABLE').toUpperCase();
+                          const style = SLOT_STATUS_STYLE[st] || SLOT_STATUS_STYLE.AVAILABLE;
+                          const canPick = mode === 'MANUAL' && st === 'AVAILABLE';
+                          const isPicked =
+                            mode === 'MANUAL' &&
+                            String(manualInForm.slot_id) === String(slot.id);
 
-                return (
-                  <button
-                    key={slot.id}
-                    type="button"
-                    disabled={!canPick}
-                    onClick={() => handleManualSlotClick(slot)}
-                    className={`p-2.5 rounded-lg border text-left transition-all ${
-                      style.card
-                    } ${
-                      mode === 'AUTO' ? 'cursor-default' : ''
-                    } ${
-                      isPicked
-                        ? 'ring-2 ring-[#2563EB] border-[#2563EB] bg-blue-50 text-blue-950'
-                        : ''
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className={`w-2 h-2 rounded-full ${style.dot}`} />
-                      <span className="text-[10px] font-semibold">
-                        {isPicked ? 'Đã chọn' : style.label}
-                      </span>
+                          return (
+                            <button
+                              key={slot.id}
+                              type="button"
+                              disabled={!canPick}
+                              onClick={() => handleManualSlotClick(slot)}
+                              className={`min-h-[82px] p-2.5 rounded-lg border text-left transition-all ${
+                                style.card
+                              } ${
+                                mode === 'AUTO' ? 'cursor-default' : ''
+                              } ${
+                                isPicked
+                                  ? 'ring-2 ring-[#2563EB] border-[#2563EB] bg-blue-50 text-blue-950'
+                                  : ''
+                              }`}
+                            >
+                              <div className="flex items-center justify-between">
+                                <span className={`w-2 h-2 rounded-full ${style.dot}`} />
+                                <span className="text-[10px] font-semibold">
+                                  {isPicked ? 'Đã chọn' : style.label}
+                                </span>
+                              </div>
+                              <p className="font-mono font-bold text-sm mt-1.5 text-center">
+                                {slot.code}
+                              </p>
+                              <p className="text-[10px] text-center opacity-75 truncate mt-0.5">
+                                {slot.area_name || ''}
+                              </p>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-
-                    <p className="font-mono font-bold text-sm mt-1.5 text-center">
-                      {slot.code}
-                    </p>
-                    <p className="text-[10px] text-center opacity-75 truncate mt-0.5">
-                      {slot.area_name || ''}
-                    </p>
-                  </button>
-                );
-              })}
+                  </section>
+                ))}
             </div>
           )}
         </div>

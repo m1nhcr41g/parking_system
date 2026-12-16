@@ -1,4 +1,5 @@
 const bookingRepository = require('../repositories/booking.repository');
+const paymentService = require('./payment.service');
 
 function validateDateRange(startTime, endTime) {
   const startDate = new Date(startTime);
@@ -12,6 +13,20 @@ function validateDateRange(startTime, endTime) {
   }
 
   return { startDate, endDate };
+}
+
+function countInclusiveCalendarDays(startDate, endDate) {
+  const startDay = Date.UTC(
+    startDate.getFullYear(),
+    startDate.getMonth(),
+    startDate.getDate()
+  );
+  const endDay = Date.UTC(
+    endDate.getFullYear(),
+    endDate.getMonth(),
+    endDate.getDate()
+  );
+  return Math.floor((endDay - startDay) / 86400000) + 1;
 }
 
 class BookingService {
@@ -29,13 +44,43 @@ class BookingService {
       throw new Error('Thiếu thông tin đặt chỗ');
     }
     const { startDate, endDate } = validateDateRange(startTime, endTime);
-    return await bookingRepository.createBooking({
+    const durationDays = countInclusiveCalendarDays(startDate, endDate);
+    if (durationDays < 1) {
+      throw new Error('Ngày trả chỗ phải cùng ngày hoặc sau ngày nhận chỗ');
+    }
+
+    const paymentMethod = String(bookingData.paymentMethod || 'WALLET').toUpperCase();
+    if (!['WALLET', 'PAYOS'].includes(paymentMethod)) {
+      throw new Error('Phương thức thanh toán đặt chỗ không hợp lệ');
+    }
+
+    const booking = await bookingRepository.createBooking({
       userId,
       vehicleId,
       slotId,
       startTime: startDate,
       endTime: endDate,
+      durationDays,
+      paymentMethod,
     });
+
+    if (paymentMethod !== 'PAYOS') return booking;
+
+    try {
+      const paymentLink = await paymentService.createPaymentLinkForPendingPayment(
+        userId,
+        {
+          paymentId: booking.payment_id,
+          amount: booking.estimated_fee,
+          description: `Dat cho ${booking.id.slice(0, 10)}`,
+          flow: 'booking',
+        }
+      );
+      return { ...booking, payment_link: paymentLink };
+    } catch (error) {
+      await bookingRepository.cancelUnlinkedPendingBooking(booking.id, userId);
+      throw error;
+    }
   }
 
   async cancelBooking(userId, bookingId) {
@@ -52,7 +97,11 @@ class BookingService {
     if (!['PENDING', 'CONFIRMED'].includes(booking.status)) {
       throw new Error('Chỉ có thể hủy đơn đặt chỗ đang ở trạng thái chờ nhận chỗ');
     }
-    return await bookingRepository.cancelBooking(bookingId, userId);
+    const cancelled = await bookingRepository.cancelBooking(bookingId, userId);
+    if (!cancelled) {
+      throw new Error('Không thể hủy đơn đặt chỗ; trạng thái đã thay đổi');
+    }
+    return cancelled;
   }
 
   async getMyBookings(userId) {

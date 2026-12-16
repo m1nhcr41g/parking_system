@@ -13,6 +13,7 @@ export const staffApi = {
   getActiveSessions: (parkingLotId = '') => axiosClient.get('/staff/parking-sessions/active', {
       params: parkingLotId ? { parking_lot_id: parkingLotId } : {},
     }),
+  getBookings: (params = {}) => axiosClient.get('/staff/bookings', { params }),
   
   manualCheckIn: (payload) => axiosClient.post('/staff/check-in/manual', payload),
   manualCheckOut: (payload) => axiosClient.post('/staff/check-out/manual', payload),

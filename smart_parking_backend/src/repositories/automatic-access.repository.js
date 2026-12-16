@@ -112,26 +112,67 @@ async function checkIn({ parking_lot_id, method, plate_number, secure_token }) {
       throw new Error("SESSION_ALREADY_ACTIVE");
     }
 
-    // 5. Tìm chỗ trống đúng loại xe
-    const slotRequest = new sql.Request(transaction);
-    const slotResult = await slotRequest
+    // Chỉ phương tiện có đặt chỗ hoặc thuê bao đang hiệu lực mới qua luồng tự động.
+    const bookingResult = await new sql.Request(transaction)
       .input("lotId", sql.VarChar(36), parking_lot_id)
+      .input("vehicleId", sql.VarChar(36), vehicle.id)
+      .query(`
+        SELECT TOP 1 b.id AS booking_id, b.slot_id, 'BOOKING' AS entitlement_type
+        FROM bookings b WITH (UPDLOCK, HOLDLOCK)
+        INNER JOIN payments p ON p.booking_id = b.id AND p.status = 'PAID'
+        INNER JOIN parking_slots s ON s.id = b.slot_id
+        INNER JOIN parking_areas a ON a.id = s.parking_area_id
+        WHERE b.vehicle_id = @vehicleId
+          AND a.parking_lot_id = @lotId
+          AND b.status = 'CONFIRMED'
+          AND b.start_time <= GETDATE()
+          AND b.end_time > GETDATE()
+        ORDER BY b.start_time
+      `);
+    let entitlement = bookingResult.recordset[0] || null;
+
+    if (!entitlement) {
+      const subscriptionResult = await new sql.Request(transaction)
+        .input("lotId", sql.VarChar(36), parking_lot_id)
+        .input("vehicleId", sql.VarChar(36), vehicle.id)
+        .query(`
+          SELECT TOP 1 ss.id AS subscription_id, ss.slot_id,
+                 'SUBSCRIPTION' AS entitlement_type
+          FROM service_subscriptions ss WITH (UPDLOCK, HOLDLOCK)
+          INNER JOIN parking_slots s ON s.id = ss.slot_id
+          INNER JOIN parking_areas a ON a.id = s.parking_area_id
+          WHERE ss.vehicle_id = @vehicleId
+            AND a.parking_lot_id = @lotId
+            AND ss.status = 'ACTIVE'
+            AND ss.start_date <= GETDATE()
+            AND ss.end_date > GETDATE()
+          ORDER BY ss.end_date DESC
+        `);
+      entitlement = subscriptionResult.recordset[0] || null;
+    }
+
+    if (!entitlement) {
+      throw new Error("RESERVATION_REQUIRED");
+    }
+
+    // 5. Nhận ô cố định đã thanh toán; nếu bị chiếm thì chuyển sang Staff xử lý.
+    const slotResult = await new sql.Request(transaction)
+      .input("slotId", sql.VarChar(36), entitlement.slot_id)
       .input("vehicleType", sql.VarChar(20), vehicle.type)
       .query(`
         SELECT TOP 1 s.id
         FROM parking_slots s WITH (UPDLOCK, ROWLOCK)
         JOIN parking_areas a ON a.id = s.parking_area_id
-        WHERE a.parking_lot_id = @lotId
+        WHERE s.id = @slotId
           AND a.vehicle_type = @vehicleType
-          AND s.status = 'AVAILABLE'
-        ORDER BY s.code
+          AND s.status IN ('AVAILABLE', 'RESERVED')
       `);
 
     if (!slotResult.recordset.length) {
-      throw new Error("NO_AVAILABLE_SLOT");
+      throw new Error("RESERVED_SLOT_OCCUPIED");
     }
 
-    const slotId = slotResult.recordset[0].id;
+    const slotId = entitlement.slot_id;
 
     // 6. Tạo phiên gửi xe
     const insertRequest = new sql.Request(transaction);
@@ -140,17 +181,19 @@ async function checkIn({ parking_lot_id, method, plate_number, secure_token }) {
       .input("slotId", sql.VarChar(36), slotId)
       .input("vehicleId", sql.VarChar(36), vehicle.id)
       .input("method", sql.VarChar(20), method)
+      .input("bookingId", sql.VarChar(36), entitlement.booking_id || null)
+      .input("subscriptionId", sql.VarChar(36), entitlement.subscription_id || null)
       .query(`
         INSERT INTO parking_sessions (
           parking_lot_id, slot_id, vehicle_id,
-          access_method, status
+          access_method, status, booking_id, subscription_id
         )
         OUTPUT INSERTED.id, INSERTED.vehicle_id,
                INSERTED.slot_id, INSERTED.entry_time,
                INSERTED.status, INSERTED.access_method
         VALUES (
           @lotId, @slotId, @vehicleId,
-          @method, 'ACTIVE'
+          @method, 'ACTIVE', @bookingId, @subscriptionId
         )
       `);
 
@@ -165,13 +208,21 @@ async function checkIn({ parking_lot_id, method, plate_number, secure_token }) {
         UPDATE parking_slots
         SET status = 'OCCUPIED'
         WHERE id = @slotId
-        AND status = 'AVAILABLE'
+        AND status IN ('AVAILABLE', 'RESERVED')
     `);
 
     if (updateSlotResult.rowsAffected[0] !== 1) {
-    throw new Error("NO_AVAILABLE_SLOT");
+    throw new Error("RESERVED_SLOT_OCCUPIED");
     }
 
+    if (entitlement.booking_id) {
+      await new sql.Request(transaction)
+        .input("bookingId", sql.VarChar(36), entitlement.booking_id)
+        .query(`
+          UPDATE bookings SET status = 'CHECKED_IN'
+          WHERE id = @bookingId AND status = 'CONFIRMED'
+        `);
+    }
 
     // 8. Ghi log cho lượt vào
     const logRequest = new sql.Request(transaction);
@@ -249,8 +300,12 @@ async function checkOut({
             ps.guest_plate,
             ps.entry_time,
             ps.access_method,
+            ps.booking_id,
+            ps.subscription_id,
+            b.end_time AS booking_end_time,
+            ss.end_date AS subscription_end_date,
             v.plate_number,
-            v.type AS vehicle_type,
+            COALESCE(v.type, pa.vehicle_type) AS vehicle_type,
             v.status AS vehicle_status,
             v.verify_status,
             (
@@ -268,6 +323,10 @@ async function checkOut({
             ) AS user_id
           FROM parking_sessions ps WITH (UPDLOCK, HOLDLOCK)
           LEFT JOIN vehicles v ON v.id = ps.vehicle_id
+          LEFT JOIN parking_slots sl ON sl.id = ps.slot_id
+          LEFT JOIN parking_areas pa ON pa.id = sl.parking_area_id
+          LEFT JOIN bookings b ON b.id = ps.booking_id
+          LEFT JOIN service_subscriptions ss ON ss.id = ps.subscription_id
           WHERE ps.status = 'ACTIVE'
             AND (
               v.plate_number = @plate
@@ -288,8 +347,12 @@ async function checkOut({
             ps.guest_plate,
             ps.entry_time,
             ps.access_method,
+            ps.booking_id,
+            ps.subscription_id,
+            b.end_time AS booking_end_time,
+            ss.end_date AS subscription_end_date,
             v.plate_number,
-            v.type AS vehicle_type,
+            COALESCE(v.type, pa.vehicle_type) AS vehicle_type,
             v.status AS vehicle_status,
             v.verify_status,
             c.status AS credential_status,
@@ -310,6 +373,10 @@ async function checkOut({
           FROM credentials c
           JOIN vehicles v ON v.id = c.vehicle_id
           JOIN parking_sessions ps ON ps.vehicle_id = v.id
+          LEFT JOIN parking_slots sl ON sl.id = ps.slot_id
+          LEFT JOIN parking_areas pa ON pa.id = sl.parking_area_id
+          LEFT JOIN bookings b ON b.id = ps.booking_id
+          LEFT JOIN service_subscriptions ss ON ss.id = ps.subscription_id
           WHERE c.secure_token = @token
             AND c.type = @credentialType
             AND ps.status = 'ACTIVE'
@@ -365,29 +432,40 @@ async function checkOut({
     const timeResult = await new sql.Request(transaction)
       .input("sessionId", sql.VarChar(36), session.session_id)
       .query(`
-        SELECT DATEDIFF(
-          MINUTE, entry_time, GETDATE()
-        ) AS duration_minutes
-        FROM parking_sessions
-        WHERE id = @sessionId
+        SELECT
+          DATEDIFF(MINUTE, ps.entry_time, GETDATE()) AS duration_minutes,
+          CASE
+            WHEN b.id IS NOT NULL THEN DATEDIFF(MINUTE, b.end_time, GETDATE())
+            WHEN ss.id IS NOT NULL THEN DATEDIFF(MINUTE, ss.end_date, GETDATE())
+            ELSE NULL
+          END AS overtime_minutes
+        FROM parking_sessions ps
+        LEFT JOIN bookings b ON b.id = ps.booking_id
+        LEFT JOIN service_subscriptions ss ON ss.id = ps.subscription_id
+        WHERE ps.id = @sessionId
       `);
 
     const durationMinutes = Math.max(
       0,
       timeResult.recordset[0].duration_minutes
     );
+    const overtimeMinutes = Math.max(
+      0,
+      Number(timeResult.recordset[0].overtime_minutes || 0)
+    );
 
     const hours = Math.max(1, Math.ceil(durationMinutes / 60));
     const days = Math.max(1, Math.ceil(hours / 24));
 
-    const rawFee =
-      Number(pricing.first_hour_fee) +
-      Math.max(0, hours - 1) * Number(pricing.next_hour_fee);
-
-    const totalFee = Math.min(
-      rawFee,
-      days * Number(pricing.max_daily_fee)
-    );
+    const isReservedSession = Boolean(session.booking_id || session.subscription_id);
+    const overtimeHours = Math.ceil(overtimeMinutes / 60);
+    const rawFee = isReservedSession
+      ? overtimeHours * Number(pricing.next_hour_fee)
+      : Number(pricing.first_hour_fee) +
+        Math.max(0, hours - 1) * Number(pricing.next_hour_fee);
+    const totalFee = isReservedSession
+      ? rawFee
+      : Math.min(rawFee, days * Number(pricing.max_daily_fee));
 
     // 4. Kết thúc phiên gửi xe
     const finishResult = await new sql.Request(transaction)
@@ -406,6 +484,15 @@ async function checkOut({
 
     if (finishResult.recordset[0].affected !== 1) {
       throw new Error("SESSION_ALREADY_COMPLETED");
+    }
+
+    if (session.booking_id) {
+      await new sql.Request(transaction)
+        .input("bookingId", sql.VarChar(36), session.booking_id)
+        .query(`
+          UPDATE bookings SET status = 'COMPLETED'
+          WHERE id = @bookingId AND status = 'CHECKED_IN'
+        `);
     }
 
     // 5. Giải phóng chỗ đỗ
@@ -438,13 +525,14 @@ if (existingPaymentResult.recordset.length > 0) {
       payment = existingPaymentResult.recordset[0];
     } else {
       // Xử lý trừ tiền nếu thanh toán bằng Ví nội bộ
-      if (payment_method === "WALLET") {
+      if (payment_method === "WALLET" && totalFee > 0) {
         if (!session.user_id) {
           throw new Error("WALLET_NOT_AVAILABLE_FOR_GUEST");
         }
 
         const walletRepository = require("./wallet.repository");
-        await walletRepository.deductBalance(
+        await walletRepository.deductBalanceInTransaction(
+          transaction,
           session.user_id,
           totalFee,
           `Thanh toán phí gửi xe cho phiên ${session.session_id}`

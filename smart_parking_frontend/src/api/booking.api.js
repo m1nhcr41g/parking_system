@@ -19,6 +19,7 @@ export const bookingApi = {
       slotId: data.slotId ?? data.slot_id,
       startTime: data.startTime ?? data.start_time,
       endTime: data.endTime ?? data.end_time,
+      paymentMethod: data.paymentMethod ?? data.payment_method ?? 'WALLET',
     }),
   cancelBooking: (id) => axiosClient.put(`/customer/bookings/${id}/cancel`),
 

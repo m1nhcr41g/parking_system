@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { NavLink, Outlet, useNavigate, useLocation } from 'react-router';
 import {
   ScanLine,
-  CalendarCheck,
   FileCheck2,
   Car,
   History,
@@ -12,6 +11,7 @@ import {
   Menu,
   X,
   CarFront,
+  CalendarDays,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuthStore } from '../stores/useAuthStore';
@@ -24,11 +24,6 @@ const NAV_ITEMS = [
     icon: ScanLine,
   },
   {
-    path: '/staff/bookings',
-    label: 'Quản lý đặt chỗ',
-    icon: CalendarCheck,
-  },
-  {
     path: '/staff/vehicles',
     label: 'Duyệt hồ sơ xe',
     icon: FileCheck2,
@@ -37,6 +32,11 @@ const NAV_ITEMS = [
     path: '/staff/sessions',
     label: 'Phiên đang gửi',
     icon: Car,
+  },
+  {
+    path: '/staff/bookings',
+    label: 'Đặt chỗ trong ngày',
+    icon: CalendarDays,
   },
   {
     path: '/staff/access-logs',

@@ -396,27 +396,198 @@ async function manualCheckIn({
       throw new Error("VEHICLE_ALREADY_PARKED");
     }
 
-    // 5. Chọn chỗ trống phù hợp và khóa chỗ đó
-    const slotResult = await new sql.Request(transaction)
-      .input("parkingLotId", sql.VarChar(36), parkingLotId)
-      .input("vehicleType", sql.VarChar(20), resolvedVehicleType)
-      .query(`
-        SELECT TOP 1
-          ps.id AS slot_id
-        FROM parking_slots ps WITH (UPDLOCK, ROWLOCK)
-        INNER JOIN parking_areas pa
-          ON pa.id = ps.parking_area_id
-        WHERE pa.parking_lot_id = @parkingLotId
-          AND pa.vehicle_type = @vehicleType
-          AND ps.status = 'AVAILABLE'
-        ORDER BY ps.id
-      `);
+    let entitlement = null;
+    if (vehicleId) {
+      const bookingResult = await new sql.Request(transaction)
+        .input("vehicleId", sql.VarChar(36), vehicleId)
+        .input("parkingLotId", sql.VarChar(36), parkingLotId)
+        .query(`
+          SELECT TOP 1 b.id AS booking_id, b.slot_id,
+            b.start_time, b.end_time, s.status AS slot_status,
+            s.parking_area_id
+          FROM bookings b WITH (UPDLOCK, HOLDLOCK)
+          INNER JOIN payments p ON p.booking_id = b.id AND p.status = 'PAID'
+          INNER JOIN parking_slots s ON s.id = b.slot_id
+          INNER JOIN parking_areas pa ON pa.id = s.parking_area_id
+          WHERE b.vehicle_id = @vehicleId
+            AND pa.parking_lot_id = @parkingLotId
+            AND b.status = 'CONFIRMED'
+            AND b.start_time <= GETDATE()
+            AND b.end_time > GETDATE()
+          ORDER BY b.start_time
+        `);
+      entitlement = bookingResult.recordset[0] || null;
 
-    if (slotResult.recordset.length === 0) {
-      throw new Error("NO_AVAILABLE_SLOT");
+      if (!entitlement) {
+        const subscriptionResult = await new sql.Request(transaction)
+          .input("vehicleId", sql.VarChar(36), vehicleId)
+          .input("parkingLotId", sql.VarChar(36), parkingLotId)
+          .query(`
+            SELECT TOP 1 ss.id AS subscription_id, ss.slot_id,
+              ss.start_date AS start_time, ss.end_date AS end_time,
+              s.status AS slot_status, s.parking_area_id
+            FROM service_subscriptions ss WITH (UPDLOCK, HOLDLOCK)
+            INNER JOIN parking_slots s ON s.id = ss.slot_id
+            INNER JOIN parking_areas pa ON pa.id = s.parking_area_id
+            WHERE ss.vehicle_id = @vehicleId
+              AND pa.parking_lot_id = @parkingLotId
+              AND ss.status = 'ACTIVE'
+              AND ss.start_date <= GETDATE()
+              AND ss.end_date > GETDATE()
+            ORDER BY ss.end_date DESC
+          `);
+        entitlement = subscriptionResult.recordset[0] || null;
+      }
+
+      if (!entitlement) {
+        const legacySubscriptionResult = await new sql.Request(transaction)
+          .input("vehicleId", sql.VarChar(36), vehicleId)
+          .query(`
+            SELECT TOP 1 id AS subscription_id,
+              start_date AS start_time, end_date AS end_time
+            FROM service_subscriptions WITH (UPDLOCK, HOLDLOCK)
+            WHERE vehicle_id = @vehicleId
+              AND slot_id IS NULL
+              AND status = 'ACTIVE'
+              AND start_date <= GETDATE()
+              AND end_date > GETDATE()
+            ORDER BY end_date DESC
+          `);
+        const legacySubscription = legacySubscriptionResult.recordset[0];
+        if (legacySubscription) {
+          const legacySlotResult = await new sql.Request(transaction)
+            .input("parkingLotId", sql.VarChar(36), parkingLotId)
+            .input("vehicleType", sql.VarChar(20), resolvedVehicleType)
+            .input("startTime", sql.DateTime2, legacySubscription.start_time)
+            .input("endTime", sql.DateTime2, legacySubscription.end_time)
+            .query(`
+              SELECT TOP 1 s.id AS slot_id, s.parking_area_id
+              FROM parking_slots s WITH (UPDLOCK, ROWLOCK)
+              INNER JOIN parking_areas a ON a.id = s.parking_area_id
+              WHERE a.parking_lot_id = @parkingLotId
+                AND a.vehicle_type = @vehicleType
+                AND s.status = 'AVAILABLE'
+                AND NOT EXISTS (
+                  SELECT 1 FROM bookings b
+                  WHERE b.slot_id = s.id
+                    AND b.status IN ('CONFIRMED', 'CHECKED_IN')
+                    AND b.start_time < @endTime AND b.end_time > @startTime
+                )
+                AND NOT EXISTS (
+                  SELECT 1 FROM service_subscriptions ss
+                  WHERE ss.slot_id = s.id
+                    AND ss.status = 'ACTIVE'
+                    AND ss.start_date < @endTime AND ss.end_date > @startTime
+                )
+              ORDER BY s.code
+            `);
+          const legacySlot = legacySlotResult.recordset[0];
+          if (!legacySlot) throw new Error("NO_AVAILABLE_SLOT");
+
+          const assigned = await new sql.Request(transaction)
+            .input("subscriptionId", sql.VarChar(36), legacySubscription.subscription_id)
+            .input("slotId", sql.VarChar(36), legacySlot.slot_id)
+            .query(`
+              UPDATE service_subscriptions SET slot_id = @slotId
+              WHERE id = @subscriptionId AND slot_id IS NULL AND status = 'ACTIVE'
+            `);
+          if (assigned.rowsAffected[0] !== 1) {
+            throw new Error("RESERVATION_CHANGED");
+          }
+          entitlement = {
+            subscription_id: legacySubscription.subscription_id,
+            slot_id: legacySlot.slot_id,
+            start_time: legacySubscription.start_time,
+            end_time: legacySubscription.end_time,
+            slot_status: 'AVAILABLE',
+            parking_area_id: legacySlot.parking_area_id,
+          };
+        }
+      }
     }
 
-    const slotId = slotResult.recordset[0].slot_id;
+    let slotId = entitlement?.slot_id || null;
+    if (entitlement && entitlement.slot_status === "OCCUPIED") {
+      const replacementResult = await new sql.Request(transaction)
+        .input("areaId", sql.VarChar(36), entitlement.parking_area_id)
+        .input("vehicleType", sql.VarChar(20), resolvedVehicleType)
+        .input("startTime", sql.DateTime2, entitlement.start_time)
+        .input("endTime", sql.DateTime2, entitlement.end_time)
+        .query(`
+          SELECT TOP 1 s.id AS slot_id
+          FROM parking_slots s WITH (UPDLOCK, ROWLOCK)
+          INNER JOIN parking_areas a ON a.id = s.parking_area_id
+          WHERE s.parking_area_id = @areaId
+            AND a.vehicle_type = @vehicleType
+            AND s.status = 'AVAILABLE'
+            AND NOT EXISTS (
+              SELECT 1 FROM bookings b
+              WHERE b.slot_id = s.id
+                AND (
+                  b.status IN ('CONFIRMED', 'CHECKED_IN')
+                  OR (b.status = 'PENDING' AND b.created_at >= DATEADD(MINUTE, -15, GETDATE()))
+                )
+                AND b.start_time < @endTime AND b.end_time > @startTime
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM service_subscriptions ss
+              WHERE ss.slot_id = s.id
+                AND (
+                  ss.status = 'ACTIVE'
+                  OR (ss.status = 'PENDING' AND ss.created_at >= DATEADD(MINUTE, -15, GETDATE()))
+                )
+                AND ss.start_date < @endTime AND ss.end_date > @startTime
+            )
+          ORDER BY s.code
+        `);
+      slotId = replacementResult.recordset[0]?.slot_id || null;
+      if (!slotId) throw new Error("RESERVED_SLOT_OCCUPIED");
+
+      const reservationUpdate = entitlement.booking_id
+        ? await new sql.Request(transaction)
+            .input("reservationId", sql.VarChar(36), entitlement.booking_id)
+            .input("slotId", sql.VarChar(36), slotId)
+            .query(`
+              UPDATE bookings SET slot_id = @slotId
+              WHERE id = @reservationId AND status = 'CONFIRMED'
+            `)
+        : await new sql.Request(transaction)
+            .input("reservationId", sql.VarChar(36), entitlement.subscription_id)
+            .input("slotId", sql.VarChar(36), slotId)
+            .query(`
+              UPDATE service_subscriptions SET slot_id = @slotId
+              WHERE id = @reservationId AND status = 'ACTIVE'
+            `);
+      if (reservationUpdate.rowsAffected[0] !== 1) {
+        throw new Error("RESERVATION_CHANGED");
+      }
+    }
+
+    if (!slotId) {
+      const slotResult = await new sql.Request(transaction)
+        .input("parkingLotId", sql.VarChar(36), parkingLotId)
+        .input("vehicleType", sql.VarChar(20), resolvedVehicleType)
+        .query(`
+          SELECT TOP 1 ps.id AS slot_id
+          FROM parking_slots ps WITH (UPDLOCK, ROWLOCK)
+          INNER JOIN parking_areas pa ON pa.id = ps.parking_area_id
+          WHERE pa.parking_lot_id = @parkingLotId
+            AND pa.vehicle_type = @vehicleType
+            AND ps.status = 'AVAILABLE'
+          ORDER BY ps.id
+        `);
+      slotId = slotResult.recordset[0]?.slot_id || null;
+    } else if (entitlement.slot_status !== "OCCUPIED") {
+      const slotCheck = await new sql.Request(transaction)
+        .input("slotId", sql.VarChar(36), slotId)
+        .query(`
+          SELECT id FROM parking_slots WITH (UPDLOCK, ROWLOCK)
+          WHERE id = @slotId AND status IN ('AVAILABLE', 'RESERVED')
+        `);
+      if (!slotCheck.recordset[0]) throw new Error("RESERVED_SLOT_OCCUPIED");
+    }
+
+    if (!slotId) throw new Error("NO_AVAILABLE_SLOT");
 
     // 6. Tạo phiên gửi xe
     await new sql.Request(transaction)
@@ -425,6 +596,8 @@ async function manualCheckIn({
       .input("slotId", sql.VarChar(36), slotId)
       .input("vehicleId", sql.VarChar(36), vehicleId || null)
       .input("guestPlate", sql.VarChar(20), vehicleId ? null : plateNumber)
+      .input("bookingId", sql.VarChar(36), entitlement?.booking_id || null)
+      .input("subscriptionId", sql.VarChar(36), entitlement?.subscription_id || null)
       .query(`
         INSERT INTO parking_sessions (
           id,
@@ -435,7 +608,9 @@ async function manualCheckIn({
           entry_time,
           total_fee,
           access_method,
-          status
+          status,
+          booking_id,
+          subscription_id
         )
         VALUES (
           @sessionId,
@@ -446,7 +621,9 @@ async function manualCheckIn({
           SYSDATETIME(),
           0,
           'MANUAL_ENTRY',
-          'ACTIVE'
+          'ACTIVE',
+          @bookingId,
+          @subscriptionId
         )
       `);
 
@@ -457,13 +634,21 @@ async function manualCheckIn({
         UPDATE parking_slots
         SET status = 'OCCUPIED'
         WHERE id = @slotId
-          AND status = 'AVAILABLE'
+          AND status IN ('AVAILABLE', 'RESERVED')
       `);
 
     if (updateSlot.rowsAffected[0] !== 1) {
       throw new Error("SLOT_NO_LONGER_AVAILABLE");
     }
 
+    if (entitlement?.booking_id) {
+      await new sql.Request(transaction)
+        .input("bookingId", sql.VarChar(36), entitlement.booking_id)
+        .query(`
+          UPDATE bookings SET status = 'CHECKED_IN'
+          WHERE id = @bookingId AND status = 'CONFIRMED'
+        `);
+    }
     // 8. Ghi nhật ký check-in
     await new sql.Request(transaction)
       .input("logId", sql.VarChar(36), logId)
@@ -552,10 +737,24 @@ async function manualCheckOut({ staffId, sessionId, paymentMethod }) {
           ps.guest_plate,
           ps.entry_time,
           ps.status,
-          v.type AS vehicle_type,
-          COALESCE(v.plate_number, ps.guest_plate) AS plate_number
+          ps.booking_id,
+          ps.subscription_id,
+          b.end_time AS booking_end_time,
+          ss.end_date AS subscription_end_date,
+          COALESCE(v.type, pa.vehicle_type) AS vehicle_type,
+          COALESCE(v.plate_number, ps.guest_plate) AS plate_number,
+          (
+            SELECT TOP 1 vo.user_id
+            FROM vehicle_owners vo
+            WHERE vo.vehicle_id = v.id
+            ORDER BY CASE WHEN vo.driver_role = 'OWNER' THEN 0 ELSE 1 END
+          ) AS user_id
         FROM parking_sessions ps WITH (UPDLOCK, HOLDLOCK)
         LEFT JOIN vehicles v ON v.id = ps.vehicle_id
+        LEFT JOIN parking_slots sl ON sl.id = ps.slot_id
+        LEFT JOIN parking_areas pa ON pa.id = sl.parking_area_id
+        LEFT JOIN bookings b ON b.id = ps.booking_id
+        LEFT JOIN service_subscriptions ss ON ss.id = ps.subscription_id
         WHERE ps.id = @sessionId
       `);
 
@@ -610,18 +809,26 @@ async function manualCheckOut({ staffId, sessionId, paymentMethod }) {
       throw new Error("INVALID_PRICING_RULE");
     }
 
-    const feePerPeriod =
-      firstHourFee + Math.max(0, hours - 1) * nextHourFee;
+    const entitlementEnd = session.booking_end_time || session.subscription_end_date;
+    const isReservedSession = Boolean(session.booking_id || session.subscription_id);
+    const overtimeHours = isReservedSession && entitlementEnd
+      ? Math.max(0, Math.ceil((exitTime - new Date(entitlementEnd)) / (60 * 60 * 1000)))
+      : 0;
+    const feePerPeriod = isReservedSession
+      ? overtimeHours * nextHourFee
+      : firstHourFee + Math.max(0, hours - 1) * nextHourFee;
 
-    const totalFee = Math.min(
-      feePerPeriod,
-      Math.max(1, Math.ceil(hours / 24)) * maxDailyFee
-    );
+    const totalFee = isReservedSession
+      ? feePerPeriod
+      : Math.min(
+          feePerPeriod,
+          Math.max(1, Math.ceil(hours / 24)) * maxDailyFee
+        );
 
     // 5. Tạo thanh toán tiền mặt và đánh dấu đã thanh toán
     await new sql.Request(transaction)
       .input("paymentId", sql.VarChar(36), paymentId)
-      .input("staffId", sql.VarChar(36), staffId)
+      .input("userId", sql.VarChar(36), session.user_id || null)
       .input("sessionId", sql.VarChar(36), sessionId)
       .input("amount", sql.Decimal(10, 2), totalFee)
       .input("paymentMethod", sql.VarChar(50), paymentMethod)
@@ -630,7 +837,7 @@ async function manualCheckOut({ staffId, sessionId, paymentMethod }) {
           id, user_id, type, amount, status, method, session_id
         )
         VALUES (
-          @paymentId, @staffId, 'GUEST_PARKING',
+          @paymentId, @userId, 'GUEST_PARKING',
           @amount, 'PAID', @paymentMethod, @sessionId
         )
       `);
@@ -647,6 +854,15 @@ async function manualCheckOut({ staffId, sessionId, paymentMethod }) {
         WHERE id = @sessionId
           AND status = 'ACTIVE'
       `);
+
+    if (session.booking_id) {
+      await new sql.Request(transaction)
+        .input("bookingId", sql.VarChar(36), session.booking_id)
+        .query(`
+          UPDATE bookings SET status = 'COMPLETED'
+          WHERE id = @bookingId AND status = 'CHECKED_IN'
+        `);
+    }
 
     // 7. Giải phóng chỗ đỗ
     if (session.slot_id) {

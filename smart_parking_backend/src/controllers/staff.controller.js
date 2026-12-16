@@ -262,6 +262,8 @@ async function manualCheckIn(req, res) {
       VEHICLE_ALREADY_PARKED: [409, "Phương tiện đã có phiên gửi xe đang hoạt động"],
       NO_AVAILABLE_SLOT: [409, "Không còn chỗ đỗ phù hợp"],
       SLOT_NO_LONGER_AVAILABLE: [409, "Chỗ đỗ vừa được sử dụng, vui lòng thử lại"],
+      RESERVED_SLOT_OCCUPIED: [409, "Ô đã đặt đang bị chiếm và không còn ô tương đương phù hợp"],
+      RESERVATION_CHANGED: [409, "Đơn đặt chỗ vừa thay đổi, vui lòng tải lại"],
     };
 
     const [status, message] = errors[error.message] || [
