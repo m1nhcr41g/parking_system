@@ -30,6 +30,7 @@ export const bookingApi = {
     axiosClient.post('/customer/subscriptions/subscribe', {
       vehicleId: data.vehicleId ?? data.vehicle_id,
       planId: data.planId ?? data.plan_id,
+      slotId: data.slotId ?? data.slot_id,
       autoRenew: data.autoRenew ?? data.auto_renew ?? false,
     }),
   renewSubscription: (id) =>

@@ -17,6 +17,7 @@ import toast from 'react-hot-toast';
 import { bookingApi } from '../../api/booking.api';
 import { incidentApi } from '../../api/incident.api';
 import { walletApi } from '../../api/wallet.api';
+import ParkingSlotMap from '../../components/ParkingSlotMap';
 
 const BOOKING_STATUS_CONFIG = {
   PENDING: {
@@ -124,6 +125,41 @@ const buildDailyRange = (startDateStr, durationDays) => {
   return { start, end, days };
 };
 
+const buildSubscriptionRange = (duration) => {
+  const start = new Date();
+  const end = new Date(start);
+  const addMonthsClamped = (date, months) => {
+    const dayOfMonth = date.getDate();
+    date.setDate(1);
+    date.setMonth(date.getMonth() + months);
+    const lastDayOfMonth = new Date(
+      date.getFullYear(),
+      date.getMonth() + 1,
+      0
+    ).getDate();
+    date.setDate(Math.min(dayOfMonth, lastDayOfMonth));
+  };
+
+  switch (duration) {
+    case 'WEEKLY':
+      end.setDate(end.getDate() + 7);
+      break;
+    case 'MONTHLY':
+      addMonthsClamped(end, 1);
+      break;
+    case 'HALF_YEAR':
+      addMonthsClamped(end, 6);
+      break;
+    case 'YEARLY':
+      addMonthsClamped(end, 12);
+      break;
+    default:
+      return null;
+  }
+
+  return { start, end };
+};
+
 export default function BookingSubscriptionPage() {
   const [activeTab, setActiveTab] = useState('BOOKING');
   const [loading, setLoading] = useState(true);
@@ -134,6 +170,8 @@ export default function BookingSubscriptionPage() {
   const [lots, setLots] = useState([]);
   const [areas, setAreas] = useState([]);
   const [slots, setSlots] = useState([]);
+  const [subscriptionAreas, setSubscriptionAreas] = useState([]);
+  const [subscriptionSlots, setSubscriptionSlots] = useState([]);
   const [myBookings, setMyBookings] = useState([]);
   const [plans, setPlans] = useState([]);
   const [mySubscriptions, setMySubscriptions] = useState([]);
@@ -156,6 +194,9 @@ export default function BookingSubscriptionPage() {
   const [subForm, setSubForm] = useState({
     vehicle_id: '',
     plan_id: '',
+    lot_id: '',
+    area_id: '',
+    slot_id: '',
     auto_renew: false,
   });
 
@@ -207,6 +248,7 @@ export default function BookingSubscriptionPage() {
         if (lotList.length > 0) {
           const defaultLotId = String(lotList[0].id || lotList[0].lot_id);
           setBookingForm((prev) => ({ ...prev, lot_id: prev.lot_id || defaultLotId }));
+          setSubForm((prev) => ({ ...prev, lot_id: prev.lot_id || defaultLotId }));
         }
       } else {
         toast.error('Không thể tải danh sách bãi đỗ');
@@ -221,9 +263,7 @@ export default function BookingSubscriptionPage() {
         const rawPlans = planRes.value.data?.data || planRes.value.data || [];
         const planList = Array.isArray(rawPlans)
           ? rawPlans.filter(
-              (plan) =>
-                plan.status === 'ACTIVE' &&
-                (!plan.duration || plan.duration.toUpperCase() === 'MONTHLY')
+              (plan) => !plan.status || plan.status.toUpperCase() === 'ACTIVE'
             )
           : [];
         setPlans(planList);
@@ -270,6 +310,7 @@ export default function BookingSubscriptionPage() {
       (v) => String(v.id || v.vehicle_id) === String(subForm.vehicle_id)
     );
   }, [vehicles, subForm.vehicle_id]);
+  const subscriptionVehicleType = getVehicleType(selectedSubVehicle);
 
   useEffect(() => {
     if (!pricingKey) return undefined;
@@ -360,17 +401,16 @@ export default function BookingSubscriptionPage() {
           endTime: toLocalSqlString(range.end),
         });
         const rawSlots = res.data?.data || res.data || [];
-        const availableList = Array.isArray(rawSlots)
-          ? rawSlots.filter(
-              (slot) => (slot.status || 'AVAILABLE').toUpperCase() === 'AVAILABLE'
-            )
-          : [];
+        const availableList = Array.isArray(rawSlots) ? rawSlots : [];
         if (cancelled) return;
         setSlots(availableList);
+        const firstAvailable = availableList.find(
+          (slot) => slot.is_available === true || Number(slot.is_available) === 1
+        );
         setBookingForm((prev) => ({
           ...prev,
-          slot_id: availableList[0]
-            ? String(availableList[0].id || availableList[0].slot_id)
+          slot_id: firstAvailable
+            ? String(firstAvailable.id || firstAvailable.slot_id)
             : '',
         }));
       } catch {
@@ -427,6 +467,96 @@ export default function BookingSubscriptionPage() {
       ) || filteredPlans[0]
     );
   }, [filteredPlans, subForm.plan_id]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadSubscriptionAreas = async () => {
+      setSubscriptionAreas([]);
+      setSubscriptionSlots([]);
+      if (!subForm.lot_id) {
+        setSubForm((prev) => ({ ...prev, area_id: '', slot_id: '' }));
+        return;
+      }
+
+      try {
+        const res = await bookingApi.getAreasByLot(subForm.lot_id);
+        const rawAreas = res.data?.data || res.data || [];
+        const areaList = (Array.isArray(rawAreas) ? rawAreas : []).filter((area) => {
+          const areaType = (area.vehicle_type || area.vehicleType || '').toUpperCase();
+          return (
+            !subscriptionVehicleType ||
+            !areaType ||
+            areaType === subscriptionVehicleType
+          );
+        });
+
+        if (cancelled) return;
+        setSubscriptionAreas(areaList);
+        setSubForm((prev) => ({
+          ...prev,
+          area_id: areaList[0] ? String(areaList[0].id || areaList[0].area_id) : '',
+          slot_id: '',
+        }));
+      } catch {
+        if (!cancelled) {
+          setSubscriptionAreas([]);
+          setSubForm((prev) => ({ ...prev, area_id: '', slot_id: '' }));
+          toast.error('Không thể tải khu vực cho gói thuê bao');
+        }
+      }
+    };
+
+    loadSubscriptionAreas();
+    return () => {
+      cancelled = true;
+    };
+  }, [subForm.lot_id, subscriptionVehicleType]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadSubscriptionSlots = async () => {
+      setSubscriptionSlots([]);
+      setSubForm((prev) => ({ ...prev, slot_id: '' }));
+      if (!subForm.area_id || !selectedPlan?.duration) return;
+
+      const range = buildSubscriptionRange(selectedPlan.duration.toUpperCase());
+      if (!range) return;
+
+      try {
+        const res = await bookingApi.getAvailableSlots({
+          areaId: subForm.area_id,
+          startTime: toLocalSqlString(range.start),
+          endTime: toLocalSqlString(range.end),
+        });
+        const rawSlots = res.data?.data || res.data || [];
+        const slotList = Array.isArray(rawSlots) ? rawSlots : [];
+
+        if (cancelled) return;
+        setSubscriptionSlots(slotList);
+        const firstAvailable = slotList.find(
+          (slot) => slot.is_available === true || Number(slot.is_available) === 1
+        );
+        setSubForm((prev) => ({
+          ...prev,
+          slot_id: firstAvailable
+            ? String(firstAvailable.id || firstAvailable.slot_id)
+            : '',
+        }));
+      } catch {
+        if (!cancelled) {
+          setSubscriptionSlots([]);
+          toast.error('Không thể tải ô đỗ còn trống trong thời hạn gói');
+        }
+      }
+    };
+
+    loadSubscriptionSlots();
+    return () => {
+      cancelled = true;
+    };
+  }, [subForm.area_id, selectedPlan?.duration]);
 
   const handleCreateBooking = async (e) => {
     e.preventDefault();
@@ -511,12 +641,17 @@ export default function BookingSubscriptionPage() {
       toast.error('Vui lòng chọn gói vé tháng');
       return;
     }
+    if (!subForm.lot_id || !subForm.area_id || !subForm.slot_id) {
+      toast.error('Vui lòng chọn bãi đỗ, khu vực và ô đỗ cố định');
+      return;
+    }
 
     setSubmitting(true);
     try {
       await bookingApi.purchaseSubscription({
         vehicleId: subForm.vehicle_id,
         planId,
+        slotId: subForm.slot_id,
         autoRenew: subForm.auto_renew,
       });
       toast.success('Đăng ký gói vé tháng thành công');
@@ -710,39 +845,14 @@ export default function BookingSubscriptionPage() {
               </div>
 
               <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-xs font-medium text-slate-700">
-                    Vị trí ô đỗ cố định còn trống
-                  </label>
-                  <span className="text-[11px] font-mono text-emerald-600">
-                    {slots.length} ô trống
-                  </span>
-                </div>
-                <select
-                  required
-                  value={bookingForm.slot_id}
-                  onChange={(e) =>
-                    setBookingForm((prev) => ({ ...prev, slot_id: e.target.value }))
+                <ParkingSlotMap
+                  slots={slots}
+                  selectedSlotId={bookingForm.slot_id}
+                  label="Chọn ô trống cho đặt chỗ theo ngày"
+                  onSelect={(slotId) =>
+                    setBookingForm((prev) => ({ ...prev, slot_id: String(slotId) }))
                   }
-                  className="w-full h-9 px-3 text-xs font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
-                >
-                  {slots.length === 0 ? (
-                    <option value="">
-                      {bookingForm.area_id
-                        ? 'Không còn ô trống phù hợp'
-                        : 'Chọn khu vực trước'}
-                    </option>
-                  ) : (
-                    slots.map((slot) => {
-                      const id = slot.id || slot.slot_id;
-                      return (
-                        <option key={id} value={id}>
-                          {slot.slot_code || slot.code} - {slot.zone || slot.floor || 'Ô cố định'}
-                        </option>
-                      );
-                    })
-                  )}
-                </select>
+                />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -853,7 +963,10 @@ export default function BookingSubscriptionPage() {
                 disabled={
                   submitting ||
                   vehicles.length === 0 ||
-                  slots.length === 0 ||
+                  !slots.some(
+                    (slot) =>
+                      slot.is_available === true || Number(slot.is_available) === 1
+                  ) ||
                   loading ||
                   pricingLoading ||
                   estimatedBookingFee === null ||
@@ -1018,7 +1131,7 @@ export default function BookingSubscriptionPage() {
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-2">
-                  Chọn gói cước tháng
+                  Chọn gói thuê bao
                 </label>
                 {filteredPlans.length === 0 ? (
                   <div className="p-3 border border-dashed border-slate-200 rounded-lg text-xs text-slate-400 text-center">
@@ -1060,6 +1173,79 @@ export default function BookingSubscriptionPage() {
                 )}
               </div>
 
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  Bãi đỗ áp dụng
+                </label>
+                <select
+                  required
+                  value={subForm.lot_id}
+                  onChange={(e) =>
+                    setSubForm((prev) => ({
+                      ...prev,
+                      lot_id: e.target.value,
+                      area_id: '',
+                      slot_id: '',
+                    }))
+                  }
+                  className="w-full h-9 px-3 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
+                >
+                  <option value="">-- Chọn bãi đỗ --</option>
+                  {lots.map((lot) => {
+                    const id = lot.id || lot.lot_id;
+                    return (
+                      <option key={id} value={id}>
+                        {lot.name || lot.lot_name}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  Khu vực
+                </label>
+                <select
+                  required
+                  value={subForm.area_id}
+                  disabled={!subForm.lot_id || subscriptionAreas.length === 0}
+                  onChange={(e) =>
+                    setSubForm((prev) => ({
+                      ...prev,
+                      area_id: e.target.value,
+                      slot_id: '',
+                    }))
+                  }
+                  className="w-full h-9 px-3 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#1D4ED8] disabled:bg-slate-50"
+                >
+                  <option value="">
+                    {!subForm.lot_id
+                      ? '-- Chọn bãi đỗ trước --'
+                      : subscriptionAreas.length === 0
+                        ? '-- Không có khu vực phù hợp --'
+                        : '-- Chọn khu vực --'}
+                  </option>
+                  {subscriptionAreas.map((area) => {
+                    const id = area.id || area.area_id;
+                    return (
+                      <option key={id} value={id}>
+                        {area.name || area.area_name}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+
+              <ParkingSlotMap
+                slots={subscriptionSlots}
+                selectedSlotId={subForm.slot_id}
+                label="Chọn ô đỗ cố định trong thời hạn gói"
+                onSelect={(slotId) =>
+                  setSubForm((prev) => ({ ...prev, slot_id: String(slotId) }))
+                }
+              />
+
               <label className="inline-flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
@@ -1076,7 +1262,15 @@ export default function BookingSubscriptionPage() {
 
               <button
                 type="submit"
-                disabled={submitting || vehicles.length === 0 || filteredPlans.length === 0}
+                disabled={
+                  submitting ||
+                  vehicles.length === 0 ||
+                  filteredPlans.length === 0 ||
+                  !subscriptionSlots.some(
+                    (slot) =>
+                      slot.is_available === true || Number(slot.is_available) === 1
+                  )
+                }
                 className="w-full h-10 bg-[#1D4ED8] hover:bg-blue-800 disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5"
               >
                 <CreditCard className="w-4 h-4" />
