@@ -17,32 +17,49 @@ class BookingRepository {
     const endStr = toSqlLocalDateTime(endTime);
 
     const query = `
-      SELECT ps.id, ps.code, ps.parking_area_id, ps.status
+      SELECT
+        ps.id,
+        ps.code,
+        ps.parking_area_id,
+        ps.layout_x,
+        ps.layout_y,
+        ps.status,
+        pa.name AS area_name,
+        pa.layout_columns,
+        pa.layout_rows,
+        CAST(
+          CASE
+            WHEN ps.status = 'AVAILABLE'
+              AND NOT EXISTS (
+                SELECT 1
+                FROM bookings b
+                WHERE b.slot_id = ps.id
+                  AND (
+                    b.status IN ('CONFIRMED', 'CHECKED_IN')
+                    OR (b.status = 'PENDING' AND b.created_at >= DATEADD(MINUTE, -15, GETDATE()))
+                  )
+                  AND b.start_time < CAST(@endTime AS DATETIME2)
+                  AND b.end_time > CAST(@startTime AS DATETIME2)
+              )
+              AND NOT EXISTS (
+                SELECT 1
+                FROM service_subscriptions ss
+                WHERE ss.slot_id = ps.id
+                  AND (
+                    ss.status = 'ACTIVE'
+                    OR (ss.status = 'PENDING' AND ss.created_at >= DATEADD(MINUTE, -15, GETDATE()))
+                  )
+                  AND ss.start_date < CAST(@endTime AS DATETIME2)
+                  AND ss.end_date > CAST(@startTime AS DATETIME2)
+              )
+            THEN 1
+            ELSE 0
+          END AS BIT
+        ) AS is_available
       FROM parking_slots ps
-      WHERE ps.parking_area_id = @parkingAreaId 
-        AND ps.status = 'AVAILABLE'
-        AND NOT EXISTS (
-          SELECT b.slot_id 
-          FROM bookings b
-          WHERE b.slot_id = ps.id
-            AND (
-              b.status IN ('CONFIRMED', 'CHECKED_IN')
-              OR (b.status = 'PENDING' AND b.created_at >= DATEADD(MINUTE, -15, GETDATE()))
-            )
-            AND b.start_time < CAST(@endTime AS DATETIME2)
-            AND b.end_time > CAST(@startTime AS DATETIME2)
-        )
-        AND NOT EXISTS (
-          SELECT 1
-          FROM service_subscriptions ss
-          WHERE ss.slot_id = ps.id
-            AND (
-              ss.status = 'ACTIVE'
-              OR (ss.status = 'PENDING' AND ss.created_at >= DATEADD(MINUTE, -15, GETDATE()))
-            )
-            AND ss.start_date < CAST(@endTime AS DATETIME2)
-            AND ss.end_date > CAST(@startTime AS DATETIME2)
-        )
+      INNER JOIN parking_areas pa ON pa.id = ps.parking_area_id
+      WHERE ps.parking_area_id = @parkingAreaId
+      ORDER BY ps.code ASC;
     `;
 
     const result = await pool.request()
