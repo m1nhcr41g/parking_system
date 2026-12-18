@@ -1350,6 +1350,22 @@ export default function BookingSubscriptionPage() {
                                 {sub.lot_name || 'Toàn hệ thống'}
                               </span>
                             </div>
+                            <div className="flex items-center justify-between gap-3">
+                              <span className="shrink-0 text-slate-500 inline-flex items-center gap-1">
+                                <MapPin className="w-3.5 h-3.5 text-slate-400" />
+                                Vị trí đỗ
+                              </span>
+                              <span className="text-right font-medium text-slate-800">
+                                {sub.slot_code ? `Ô ${sub.slot_code}` : 'Chưa có vị trí'}
+                                {(sub.area_name || sub.lot_name) && (
+                                  <span className="block text-[11px] font-normal text-slate-500">
+                                    {[sub.area_name, sub.lot_name]
+                                      .filter(Boolean)
+                                      .join(' · ')}
+                                  </span>
+                                )}
+                              </span>
+                            </div>
                             <div className="flex items-center justify-between">
                               <span className="text-slate-500 inline-flex items-center gap-1">
                                 <Clock className="w-3.5 h-3.5 text-slate-400" />
